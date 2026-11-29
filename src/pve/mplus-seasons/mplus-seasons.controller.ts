@@ -62,6 +62,7 @@ const EXAMPLE: MplusSeasonsResponse = {
           },
         },
       },
+      hasArchivedData: false,
     },
   ],
   affixes: [
@@ -90,8 +91,9 @@ export class MplusSeasonsController {
     description:
       'Seasons newest first, each with its regional dates (`ends` null while it runs), its ' +
       'dungeons in full (name, timer, icon and background art) and its title and top-percent ' +
-      'cutoffs per region, empty before The War Within season 3. `affixes` is every affix, by ' +
-      'id; affixes are not tied to a season. Cached for an hour.',
+      'cutoffs per region, empty before The War Within season 3. `hasArchivedData` says whether ' +
+      'the archive holds the season’s characters or runs, false for the live season. `affixes` ' +
+      'is every affix, by id; affixes are not tied to a season. Cached for an hour.',
   })
   @ApiOkResponse({ description: 'The seasons and affixes.', schema: { example: EXAMPLE } })
   seasons(): Promise<MplusSeasonsResponse> {

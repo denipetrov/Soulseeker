@@ -66,6 +66,12 @@ export interface MplusSeason {
   dungeons: MplusDungeon[];
   /** Per region; empty for a season Rankwarden has no cutoffs for (before TWW 3). */
   cutoffs: Partial<Record<string, MplusRegionCutoffs>>;
+  /**
+   * The archive holds this season's characters or runs, in at least one region:
+   * its past boards have something to show. False for the live season, whose
+   * data is not archived yet, and for seasons never archived.
+   */
+  hasArchivedData: boolean;
 }
 
 /** A weekly affix, as `mplus_affixes` stores it. */

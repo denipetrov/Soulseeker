@@ -111,6 +111,14 @@ beforeAll(async () => {
       dungeon(3, 'black-rook-hold', 'Black Rook Hold'),
     ]);
 
+  // One season archived as characters only, one as runs only.
+  await db
+    .collection('mplus_archive_characters')
+    .insertMany([{ season: 'season-mn-1', key: 'eu/kazzak/one' }]);
+  await db
+    .collection('mplus_archive_runs')
+    .insertMany([{ season: 'season-tww-3', keystoneRunId: 1 }]);
+
   await db.collection('mplus_affixes').insertMany([
     {
       id: 10,
@@ -199,6 +207,17 @@ describe('GET /pve/mplus-seasons', () => {
       },
       eu: { status: 'missing', updatedAt: null, keystones: {}, quantiles: {} },
     });
+  });
+
+  it('says which seasons the archive holds data for', async () => {
+    const { body } = await seasons();
+
+    expect(body.seasons.map((s: Json) => [s.slug, s.hasArchivedData])).toEqual([
+      // The live season: nothing archived yet.
+      ['season-mn-2', false],
+      ['season-mn-1', true],
+      ['season-tww-3', true],
+    ]);
   });
 
   it('lists every affix, by id', async () => {

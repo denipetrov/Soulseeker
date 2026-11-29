@@ -18,7 +18,7 @@ import type {
  * replica. Not `pve:mplus-seasons`, which is the catalogue's slim season list
  * (`PveCatalogue`): sharing it would serve each the other's shape.
  */
-export const MPLUS_SEASON_LIST_CACHE_KEY = 'pve:mplus-season-list';
+export const MPLUS_SEASON_LIST_CACHE_KEY = 'pve:mplus-season-list:v2';
 
 interface StoredCutoffs extends Omit<MplusRegionCutoffs, 'updatedAt'> {
   updatedAt: Date | null;
@@ -74,6 +74,10 @@ const missingDungeon = (id: number): MplusDungeon => ({
  * - **Cutoffs** per region as stored, less the fetch bookkeeping (`fetchedAt`,
  *   `attempts`, `finalised`).
  * - **Affixes** from `mplus_affixes`, by id. They are not linked to seasons.
+ * - **`hasArchivedData`** from the archive collections themselves, not the
+ *   season's marker: a season is listed by `mplus_archive_characters` or
+ *   `mplus_archive_runs` once it has a document there, so one archived in part
+ *   counts and one recorded with no rows does not.
  *
  * The whole answer is one value in Redis, filled on demand and kept for
  * `MPLUS_SEASONS_CACHE_TTL_SECONDS`: the cutoffs of a live season move with
@@ -117,8 +121,23 @@ export class MplusSeasonsService {
     return dungeon;
   }
 
+  /**
+   * The slugs with at least one archived character or run. Both archives lead
+   * their indexes with `season`, so each `distinct` steps from season to
+   * season in the index without reading the rows.
+   */
+  private async archivedSeasons(): Promise<Set<string>> {
+    const slugs = await Promise.all(
+      [Collections.MplusArchiveCharacters, Collections.MplusArchiveRuns].map((collection) =>
+        this.mongo.collection<{ season: string }>(collection).distinct('season'),
+      ),
+    );
+
+    return new Set(slugs.flat());
+  }
+
   private async load(): Promise<MplusSeasonsResponse> {
-    const [seasons, dungeons, affixes] = await Promise.all([
+    const [seasons, dungeons, affixes, archived] = await Promise.all([
       this.mongo
         .collection<SeasonDocument>(Collections.MplusSeasons)
         .find(
@@ -148,6 +167,7 @@ export class MplusSeasonsService {
         .find({}, { projection: { _id: 0, id: 1, name: 1, slug: 1, description: 1, icon: 1 } })
         .sort({ id: 1 })
         .toArray(),
+      this.archivedSeasons(),
     ]);
 
     const dungeonById = new Map(dungeons.map((dungeon) => [dungeon.id, dungeon]));
@@ -173,6 +193,7 @@ export class MplusSeasonsService {
             },
           ]),
         ),
+        hasArchivedData: archived.has(season.slug),
       })),
       affixes: affixes.map((affix) => ({
         id: affix.id,

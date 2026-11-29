@@ -153,7 +153,7 @@ Blizzard's id (`classId`, `specId`, `raceId`, `heroTalentId`), the same on PvP a
 | `GET /pve/raids` | Every catalogued raid |
 | `GET /pve/raid?raidSlug=current&region=world&difficulty=mythic` | One raid's top 100 guilds |
 | `GET /pve/bosses?region=world&raidSlug=current&top=10` | The first guilds to kill each boss |
-| `GET /pve/mplus-seasons` | Every Mythic+ season with dungeons and cutoffs, and every affix |
+| `GET /pve/mplus-seasons` | Every Mythic+ season with dungeons, cutoffs and `hasArchivedData`, and every affix |
 | `GET /pve/mplus-leaderboard?region=world&season=current&class=mage&spec=arcane` | Mythic+ characters by score, paged; optional `class`/`spec`, or `role`/`subRole` |
 | `GET /pve/mplus-runs?region=world&season=current&dungeon=murder-row` | Mythic+ runs by score, paged |
 | `GET /pve/mplus-run?keystoneRunId=19324786` | One run's details and roster, from Raider.io |

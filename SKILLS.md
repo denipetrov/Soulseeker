@@ -1234,7 +1234,7 @@ shape, applied to the current Mythic+ season.
 
 `GET /pve/mplus-seasons` (`src/pve/mplus-seasons/`) returns every Mythic+ season with its
 dungeons and cutoffs, plus every affix: `{ seasons, affixes }`. It reads three small
-collections whole.
+collections whole, and the season names of the two archives.
 
 - **Seasons** come from `mplus_seasons`, newest first (the catalogue's `newestFirst`). Each
   has `slug`, `name`, `shortName`, `expansionId`, `blizzardSeasonId`, and `starts` and
@@ -1250,8 +1250,17 @@ collections whole.
   bookkeeping (`fetchedAt`, `attempts`, `finalised`) is dropped. It is empty for a season
   Rankwarden has none for; today only TWW 3, MN 1 and MN 2 have cutoffs.
 - **Affixes** from `mplus_affixes`, by id. They are not linked to seasons.
+- **`hasArchivedData`** per season (added 29 November 2026): true when
+  `mplus_archive_characters` or `mplus_archive_runs` has a document of that season, in any
+  region. For the front end's season dropdown.
+  - Read from the data, not the season's `archive` marker: a season archived in part counts
+    (real data: `season-df-2` is `partial`, US only, so it is true although its EU board is
+    empty), and one recorded with no rows would not.
+  - False for the live season (nothing is archived until it ends), so the dropdown is the
+    current season plus those with `hasArchivedData`.
+  - Two `distinct('season')` reads over season-led indexes: 7 keys, no documents, 1–4 ms.
 - **Size and cache.** ~135 KB before compression, ~15 KB as brotli, ~30 ms uncached. The
-  whole answer is one Redis value, `ss:cache:pve:mplus-season-list`, filled on demand and
+  whole answer is one Redis value, `ss:cache:pve:mplus-season-list:v2`, filled on demand and
   kept for `MPLUS_SEASONS_CACHE_TTL_SECONDS` (1 h), since a live season's cutoffs move
   every M+ pass.
   - The key is deliberately not `pve:mplus-seasons`: that is `PveCatalogue`'s slim season
