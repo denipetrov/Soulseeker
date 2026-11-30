@@ -20,6 +20,15 @@ export interface PveCharacterBase {
   realm: string;
   region: string;
   thumbnailUrl: string | null;
+  /**
+   * Blizzard's renders, as on `/pvp/character`: `avatar` is `thumbnailUrl`,
+   * `mainRaw` the full-body render beside it on Blizzard's render host. Worked
+   * out from the URL, not asked of Blizzard, so `mainRaw` may not exist for
+   * every character: fall back to the avatar when it fails to load. Null when
+   * there is no thumbnail; `mainRaw` null when the thumbnail is not a Blizzard
+   * avatar. Added per answer, not cached.
+   */
+  media?: { avatar: string; mainRaw: string | null } | null;
   achievementPoints: number | null;
   /** Raider.io's banner art for the profile, e.g. `classbanner_shaman1`. */
   profileBanner: string | null;

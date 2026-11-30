@@ -873,6 +873,14 @@ kills from Blizzard's `encounters/raids`.
   - **Base profile, in every answer:** name, race, class, active spec and role, gender,
     faction, realm (its display name), region, thumbnail, achievement points, profile banner,
     profile URL and `lastCrawledAt`.
+  - **`character.media`** `{ avatar, mainRaw }`, the shape `/pvp/character` has, worked
+    out per answer by `mediaOf` (`character.mapper.ts`) with no Blizzard call: `avatar` is
+    the thumbnail, and `mainRaw` its path with `-avatar.jpg` replaced by `-main-raw.png`
+    (a query string is kept). Blizzard's renders share one path; checked on a real
+    character, the derived PNG answers 200 while `-inset.jpg` answers 403, so a variant can
+    be missing and the front end falls back to the avatar. `mainRaw` is null when the
+    thumbnail is not a `render.worldofwarcraft.com` avatar; `media` is null without a
+    thumbnail. Works in `cn` too, as Raider.io sends the thumbnail there.
   - **Gear:** `item_level_equipped`, and per slot `item_id`, `item_level`, `name`, `icon`,
     `item_quality`, `tier`, `bonuses`, `enchants_detail` and `gems_detail`.
   - **Talents:** the whole `talentLoadout` (~34 KB). **Guild:** its name and realm.

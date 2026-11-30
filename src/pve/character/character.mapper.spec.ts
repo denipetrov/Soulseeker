@@ -8,6 +8,7 @@ import {
   dungeonSlugOf,
   fullFields,
   fullPartOf,
+  mediaOf,
   raidPartOf,
   responseOf,
   roleOf,
@@ -192,6 +193,8 @@ describe('the whole page', () => {
         gender: 'female',
         realm: 'Demon Soul',
         thumbnailUrl: 'https://render/avatar.jpg',
+        // Not a Blizzard render: nothing to work the full body out from.
+        media: { avatar: 'https://render/avatar.jpg', mainRaw: null },
         achievementPoints: 39050,
         profileBanner: 'alliancebanner1',
         profileUrl: 'https://raider.io/characters/us/demon-soul/Manongauz',
@@ -548,5 +551,31 @@ describe('the Rankwarden sync payload', () => {
     ).toBe('kings-rest');
     expect(dungeonSlugOf('https://raider.io/characters/us/demon-soul/Manongauz')).toBeNull();
     expect(dungeonSlugOf(undefined)).toBeNull();
+  });
+});
+
+describe('mediaOf', () => {
+  const base = 'https://render.worldofwarcraft.com/eu/character/tarren-mill/108/190854508';
+
+  it("puts Blizzard's full-body render beside the avatar", () => {
+    expect(mediaOf(`${base}-avatar.jpg`)).toEqual({
+      avatar: `${base}-avatar.jpg`,
+      mainRaw: `${base}-main-raw.png`,
+    });
+  });
+
+  it('keeps a query string', () => {
+    expect(mediaOf(`${base}-avatar.jpg?alt=/wow/static/x.jpg`)?.mainRaw).toBe(
+      `${base}-main-raw.png?alt=/wow/static/x.jpg`,
+    );
+  });
+
+  it('gives no full body for another host or render, and nothing without a thumbnail', () => {
+    expect(mediaOf('https://cdn.raiderio.net/images/avatar.jpg')).toEqual({
+      avatar: 'https://cdn.raiderio.net/images/avatar.jpg',
+      mainRaw: null,
+    });
+    expect(mediaOf(`${base}-inset.jpg`)?.mainRaw).toBeNull();
+    expect(mediaOf(null)).toBeNull();
   });
 });

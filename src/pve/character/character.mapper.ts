@@ -418,7 +418,8 @@ export function syncPayloadOf(
  * The base profile with Blizzard's ids beside Raider.io's names: class and
  * active spec from spirit-link's `SPECIALIZATIONS` (class and spec name
  * together, as spec names repeat across classes), race from its name and the
- * faction. Worked out per answer, so cached pages carry them too.
+ * faction; and the renders from the thumbnail (`mediaOf`). Worked out per
+ * answer, so cached pages carry them too.
  */
 function withIds(character: PveCharacterBase): PveCharacterBase {
   const classId = SPECIALIZATIONS.find((spec) => spec.className === character.class)?.classId;
@@ -431,6 +432,29 @@ function withIds(character: PveCharacterBase): PveCharacterBase {
     raceId: raceIdOf(character.race, character.faction),
     classId: classId ?? null,
     activeSpecId: specId ?? null,
+    media: mediaOf(character.thumbnailUrl),
+  };
+}
+
+/**
+ * A Blizzard avatar render, `…/190854508-avatar.jpg`: the other renders share
+ * its path, `…/190854508-main-raw.png` for the full body. Any query string is
+ * kept.
+ */
+const BLIZZARD_AVATAR = /^(https:\/\/render\.worldofwarcraft\.com\/.+)-avatar\.jpg(\?.*)?$/;
+
+/**
+ * The page's renders from Raider.io's thumbnail, without asking Blizzard:
+ * `mainRaw` is the avatar's own path with the full-body suffix. Blizzard does
+ * not render every variant of every character, so it can 403.
+ */
+export function mediaOf(thumbnailUrl: string | null): PveCharacterBase['media'] {
+  if (!thumbnailUrl) return null;
+  const match = BLIZZARD_AVATAR.exec(thumbnailUrl);
+
+  return {
+    avatar: thumbnailUrl,
+    mainRaw: match ? `${match[1]}-main-raw.png${match[2] ?? ''}` : null,
   };
 }
 

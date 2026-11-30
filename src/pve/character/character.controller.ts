@@ -58,6 +58,12 @@ const EXAMPLE: PveCharacterResponse = {
     region: 'eu',
     thumbnailUrl:
       'https://render.worldofwarcraft.com/eu/character/tarren-mill/108/190854508-avatar.jpg',
+    media: {
+      avatar:
+        'https://render.worldofwarcraft.com/eu/character/tarren-mill/108/190854508-avatar.jpg',
+      mainRaw:
+        'https://render.worldofwarcraft.com/eu/character/tarren-mill/108/190854508-main-raw.png',
+    },
     achievementPoints: 22250,
     profileBanner: 'classbanner_shaman1',
     profileUrl: 'https://raider.io/characters/eu/tarren-mill/Stoveteacher',
