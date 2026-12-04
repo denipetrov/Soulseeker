@@ -5,7 +5,6 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { searchNameOf } from '@denipetrov/spirit-link/search';
 import { RunLogger } from '@denipetrov/spirit-link/logging';
 import type { RaidDifficulty } from '@denipetrov/spirit-link/constants';
 
@@ -15,9 +14,6 @@ import { describeError } from '../../common/utils/errors.js';
 import { SingleFlight } from '../../common/utils/single-flight.js';
 import type { Env } from '../../config/env.schema.js';
 import { RaiderIoGuildApi } from '../../raiderio/guild.api.js';
-import type { GuildDocument } from '../../characters/entities/guild.entity.js';
-import { Collections, Indexes } from '../../database/collections.js';
-import { MongoService } from '../../database/mongo.service.js';
 import { anonymizeRaiderIoRoster, isHiddenMember } from '../../hidden/anonymize.js';
 import { HiddenList, type HiddenSet } from '../../hidden/hidden-list.service.js';
 import { CacheService } from '../../redis/cache.service.js';
@@ -25,6 +21,7 @@ import { RefreshCooldown } from '../../redis/refresh-cooldown.service.js';
 import { SharedFlight } from '../../redis/shared-flight.service.js';
 import { PveCatalogue } from '../../seasons/pve-catalogue.service.js';
 import type { GuildQuery } from './dto/guild-query.dto.js';
+import { GuildBoards } from './guild-boards.service.js';
 import {
   bossKillPartOf,
   guildBaseOf,
@@ -58,10 +55,12 @@ interface Served<T> {
  * - **summary** — progression, rankings, and the members of ranks 0 and 1:
  *   `guild:<region>:<realm>:<name>:summary`, fresh `GUILD_CACHE_TTL_SECONDS`;
  * - **raid encounters** — one raid's bosses killed on one difficulty:
- *   `…:raid:<raid>:<difficulty>`, same TTL;
+ *   `…:raid:<raid>:<difficulty>`, same TTL; each boss with the guild's rank
+ *   on its world and region boards, from Rankwarden (`GuildBoards`);
  * - **boss kill** — the guild's kill of one boss, with the full roster as
  *   Raider.io returns it (~870 KB): `…:boss:<raid>:<boss>:<difficulty>`, fresh
- *   `GUILD_BOSS_KILL_CACHE_TTL_SECONDS` since a kill does not change. A boss not
+ *   `GUILD_BOSS_KILL_CACHE_TTL_SECONDS` since a kill does not change; with the
+ *   guild's pulls from Rankwarden's raid boards and the roster's Vantus count. A boss not
  *   killed yet is kept only `GUILD_CACHE_TTL_SECONDS`: the guild may kill it;
  * - **full roster** — every member (~1,000 for a large guild), never cached.
  *
@@ -85,7 +84,7 @@ export class GuildService {
     private readonly cooldown: RefreshCooldown,
     private readonly sharedFlights: SharedFlight,
     private readonly hidden: HiddenList,
-    private readonly mongo: MongoService,
+    private readonly boards: GuildBoards,
     config: ConfigService<Env, true>,
   ) {
     this.ttlMs = config.get('GUILD_CACHE_TTL_SECONDS', { infer: true }) * 1000;
@@ -137,19 +136,7 @@ export class GuildService {
   private async isHiddenGuild(query: GuildQuery, hidden: HiddenSet): Promise<boolean> {
     if (hidden.guilds.size === 0) return false;
 
-    const docs = await this.mongo
-      .collection<GuildDocument>(Collections.Guilds)
-      .find(
-        {
-          searchName: searchNameOf(query.guildName),
-          region: query.region,
-          'realm.slug': query.realmSlug,
-        },
-        { projection: { _id: 0, id: 1 }, hint: Indexes.GuildSearch },
-      )
-      .toArray();
-
-    return docs.some((doc) => hidden.isGuildHidden(doc.id));
+    return (await this.boards.guildIds(query)).some((id) => hidden.isGuildHidden(id));
   }
 
   private async answer(query: GuildQuery): Promise<GuildResponse> {
@@ -229,13 +216,24 @@ export class GuildService {
       },
     );
 
+    const ranks = await this.boards.bossRanks(
+      raid,
+      difficulty,
+      query.region,
+      await this.boards.guildIds(query),
+    );
+
     return {
       region: query.region,
       realmSlug: query.realmSlug,
       guild: part.guild,
       raid,
       difficulty,
-      encounters: part.encounters,
+      encounters: part.encounters.map((encounter) => ({
+        ...encounter,
+        worldRank: ranks.get(encounter.slug)?.worldRank ?? null,
+        regionRank: ranks.get(encounter.slug)?.regionRank ?? null,
+      })),
       fetchedAt: part.fetchedAt,
       stale,
     };
@@ -269,6 +267,16 @@ export class GuildService {
       },
     );
 
+    const pulls = part.kill
+      ? await this.boards.pulls(
+          raid,
+          boss,
+          difficulty,
+          query.region,
+          await this.boards.guildIds(query),
+        )
+      : null;
+
     return {
       region: query.region,
       realmSlug: query.realmSlug,
@@ -277,6 +285,8 @@ export class GuildService {
       boss,
       difficulty,
       kill: part.kill,
+      pulls,
+      vantusCount: part.kill ? vantusCountOf(part.roster) : null,
       roster: part.roster,
       fetchedAt: part.fetchedAt,
       stale,
@@ -393,4 +403,9 @@ export class GuildService {
       throw new BadRequestException({ message: 'Invalid guild query', issues });
     }
   }
+}
+
+/** Roster entries whose `vantus` is true: Raider.io marks each player who used one on the kill. */
+export function vantusCountOf(roster: readonly unknown[]): number {
+  return roster.filter((entry) => (entry as { vantus?: unknown } | null)?.vantus === true).length;
 }

@@ -72,11 +72,26 @@ export interface GuildRosterResponse extends GuildAnswer {
   members: GuildMember[];
 }
 
+/** A boss the guild killed, with its place on the boss's boards. */
+export interface GuildEncounter {
+  slug: string;
+  name: string;
+  defeatedAt: string | null;
+  /**
+   * The guild's rank on the boss's world board at this difficulty, from
+   * Rankwarden's `bosses`, which keeps the first 50 guilds per board: null
+   * for a guild below them.
+   */
+  worldRank: number | null;
+  /** The same on its region's board; always null in `cn`, which has none. */
+  regionRank: number | null;
+}
+
 export interface GuildRaidEncountersResponse extends GuildAnswer {
   guild: GuildBase;
   raid: string;
   difficulty: RaidDifficulty;
-  encounters: RaidEncountersPart['encounters'];
+  encounters: GuildEncounter[];
 }
 
 export interface GuildBossKillResponse extends GuildAnswer {
@@ -85,6 +100,14 @@ export interface GuildBossKillResponse extends GuildAnswer {
   boss: string;
   difficulty: RaidDifficulty;
   kill: BossKillPart['kill'];
+  /**
+   * Pulls on the boss up to and including the kill, as Raider.io counts them,
+   * from Rankwarden's raid boards (top 100 per board): null for a guild on
+   * neither its region's board nor the world's, or one that hides its pulls.
+   */
+  pulls: number | null;
+  /** Players of the roster with a Vantus rune on the kill; null when there is no kill. */
+  vantusCount: number | null;
   roster: unknown[];
 }
 

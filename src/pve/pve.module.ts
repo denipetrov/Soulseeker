@@ -9,6 +9,7 @@ import { BossesService } from './bosses/bosses.service.js';
 import { PveCharacterController } from './character/character.controller.js';
 import { PveCharacterService } from './character/character.service.js';
 import { GuildController } from './guild/guild.controller.js';
+import { GuildBoards } from './guild/guild-boards.service.js';
 import { GuildService } from './guild/guild.service.js';
 import { MplusLeaderboardController } from './mplus-leaderboard/mplus-leaderboard.controller.js';
 import { MplusLeaderboardService } from './mplus-leaderboard/mplus-leaderboard.service.js';
@@ -60,6 +61,7 @@ import { MplusSeasonResolver } from './shared/mplus-season.resolver.js';
   providers: [
     PveCharacterService,
     GuildService,
+    GuildBoards,
     BossesService,
     RaidService,
     GuildRefs,

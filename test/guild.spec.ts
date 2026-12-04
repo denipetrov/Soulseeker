@@ -67,8 +67,36 @@ const KILL = {
   kill: { pulledAt: '2026-04-07T12:13:37.541Z', durationMs: 596022, isSuccess: true },
   roster: [
     { character: { id: 1, name: 'Gingipumper', talentLoadout: { specId: 64 } }, vantus: true },
+    { character: { id: 2, name: 'Second' }, vantus: false },
+    { character: { id: 3, name: 'Third' }, vantus: true },
   ],
 };
+
+/** Echo's id in Rankwarden's `guilds`, which every board is keyed by. */
+const ECHO_ID = 1047044;
+const ranked = (guildId: number, rank: number) => ({
+  guildId,
+  rank,
+  itemLevelAvg: null,
+  attempts: 0,
+  firstDefeated: null,
+});
+const pulled = (guildId: number, rank: number, numPulls: number | null) => ({
+  rank,
+  regionRank: rank,
+  guildId,
+  encountersPulled: [
+    {
+      encounterId: 3180,
+      slug: 'midnight-falls',
+      numPulls,
+      pullStartedAt: null,
+      bestPercent: 0,
+      isDefeated: true,
+    },
+  ],
+  encountersDefeated: [],
+});
 
 const raiderIo = () => app.upstream.requestsTo('/raiderio');
 
@@ -107,7 +135,45 @@ beforeAll(async () => {
       { id: 3176, slug: 'imperator-averzian', name: 'Imperator Averzian' },
       { id: 3180, slug: 'midnight-falls', name: 'Midnight Falls' },
     ],
+    // The raid boards: Echo on the world board only, below another guild on EU's.
+    guilds: {
+      world: { mythic: [pulled(9, 1, 30), pulled(ECHO_ID, 2, 412)] },
+      eu: { mythic: [pulled(9, 1, 30)] },
+    },
   });
+  // Rankwarden's index, which the guild lookup names.
+  await db.collection('guilds').createIndex({ searchName: 1 }, { name: 'guild_search' });
+  await db.collection('guilds').insertOne({
+    id: ECHO_ID,
+    name: 'Echo',
+    searchName: 'echo',
+    region: 'eu',
+    realm: { slug: 'tarren-mill', name: 'Tarren Mill' },
+  });
+  await db.collection('bosses').insertMany([
+    {
+      id: 3180,
+      raidId: 1,
+      raidSlug: 'tier-mn-1',
+      slug: 'midnight-falls',
+      name: 'Midnight Falls',
+      bossRankings: {
+        world: { mythic: [ranked(9, 1), ranked(ECHO_ID, 2)] },
+        eu: { mythic: [ranked(ECHO_ID, 1)] },
+        // Another region's board, never read for an EU guild.
+        us: { mythic: [ranked(ECHO_ID, 99)] },
+      },
+    },
+    // The same slug in another raid: never read for tier-mn-1.
+    {
+      id: 1,
+      raidId: 2,
+      raidSlug: 'other-raid',
+      slug: 'midnight-falls',
+      name: 'Midnight Falls',
+      bossRankings: { world: { mythic: [ranked(ECHO_ID, 50)] } },
+    },
+  ]);
 });
 
 afterAll(async () => {
@@ -194,7 +260,15 @@ describe('GET /guild', () => {
       raid: 'tier-mn-1',
       difficulty: 'mythic',
       guild: { name: 'Echo' },
-      encounters: [{ slug: 'midnight-falls', defeatedAt: '2026-04-07T12:23:33.000Z' }],
+      encounters: [
+        {
+          slug: 'midnight-falls',
+          defeatedAt: '2026-04-07T12:23:33.000Z',
+          // From Rankwarden's `bosses`: second in the world, first in EU.
+          worldRank: 2,
+          regionRank: 1,
+        },
+      ],
     });
     expect(raid.body).not.toHaveProperty('members');
 
@@ -221,16 +295,32 @@ describe('GET /guild', () => {
       boss: 'midnight-falls',
       difficulty: 'mythic',
       kill: KILL.kill,
+      // Not on EU's raid board: the world board's count.
+      pulls: 412,
+      vantusCount: 2,
       roster: KILL.roster,
       stale: false,
     });
+  });
+
+  it('answers no rank and no pulls for a guild Rankwarden does not store', async () => {
+    await db.collection('guilds').updateOne({ id: ECHO_ID }, { $set: { searchName: 'gone' } });
+    try {
+      const raid = await guild('&raidEncounters=tier-mn-1&difficulty=mythic');
+      const boss = await guild('&raidEncounters=tier-mn-1&boss=midnight-falls&difficulty=mythic');
+
+      expect(raid.body.encounters[0]).toMatchObject({ worldRank: null, regionRank: null });
+      expect(boss.body).toMatchObject({ pulls: null, vantusCount: 2 });
+    } finally {
+      await db.collection('guilds').updateOne({ id: ECHO_ID }, { $set: { searchName: 'echo' } });
+    }
   });
 
   it('answers no kill for a boss the guild has not killed', async () => {
     const boss = await guild('&raidEncounters=tier-mn-1&boss=midnight-falls&difficulty=normal');
 
     expect(boss.status).toBe(200);
-    expect(boss.body).toMatchObject({ kill: null, roster: [] });
+    expect(boss.body).toMatchObject({ kill: null, pulls: null, vantusCount: null, roster: [] });
   });
 
   it('refuses a raid or boss the catalogue does not hold, without asking Raider.io', async () => {

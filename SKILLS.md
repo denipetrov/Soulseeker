@@ -977,6 +977,30 @@ kills from Blizzard's `encounters/raids`.
     `kill` holds the times, duration and the group's item level. `roster` holds every
     player with talents, items and auras, ~850 KB for 20 players. Raider.io answers `{}` for
     a boss not killed yet, which becomes `kill: null, roster: []`.
+- **From Rankwarden's boards** (`GuildBoards`, `guild-boards.service.ts`; added 4 December
+  2026). Read on every answer, not cached with the Raider.io parts, so they follow
+  Rankwarden's passes.
+  - **The guild's id.** Raider.io's guild profile has none, and the boards are keyed by it,
+    so it is looked up in `guilds` by `searchNameOf(guildName)`, region and realm slug
+    (`guild_search`, also the hidden-guild check). A guild Rankwarden never stored is on
+    no board: every figure below is null, with no further read.
+  - **`encounters[].worldRank` / `regionRank`** on the raid-encounters widget: the guild's
+    `rank` on the boss's world and region boards at that difficulty, from `bosses`
+    (`bossRankings.<board>.<difficulty>`, first 50 guilds each; one `find` by `raidSlug`).
+    Null below the top 50, and `regionRank` always null in `cn`, which has no board.
+    Raider.io has no per-boss guild rank: `raid_encounters` gives only slug, name and
+    `defeatedAt`, `raid_rankings` is per raid, and `raiding/boss-rankings` is the top 50
+    with no paging (every paging parameter is a 400).
+  - **`pulls`** on the boss kill: Raider.io's `numPulls` (pulls up to and including the
+    kill) from the raid boards in `raids` (`guilds.<board>.<difficulty>`, top 100 each),
+    the guild's region's board first, then `world`. Null with no kill, off both boards, or
+    for a guild hiding its pulls. Not `bosses.attempts`: on The Venomous Abyss it
+    disagreed with the board for 344 of the 633 guilds both list, often as 0.
+  - **`vantusCount`** on the boss kill: roster entries with `vantus: true`
+    (`vantusCountOf`), counted as served. Null with no kill. Raider.io has no death count:
+    `kill` is only times, duration and item levels.
+  - Real data (Echo, The Venomous Abyss Mythic): ranks on all 8 bosses, Nekzali
+    `worldRank: null`, `regionRank: 32`; Ulatek `pulls: 335`.
 - **Cache.**
   - `guild:<region>:<realm>:<name>:summary` and `…:raid:<raid>:<difficulty>` are fresh for
     `GUILD_CACHE_TTL_SECONDS` (1 h).
