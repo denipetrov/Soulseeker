@@ -25,7 +25,7 @@ export type Route = (
  * One local HTTP server standing in for Blizzard, Raider.io and Rankwarden at
  * once, so the real HTTP clients — retries, budget hooks, key handling — run
  * unchanged against it. Blizzard is reached at `/blizzard/{region}/…`,
- * Raider.io at `/raiderio/…`, Rankwarden at `/rankwarden/…`.
+ * Raider.io at `/raiderio/…`, Rankwarden at `/rankwarden/…`, the forums at `/forum/…`.
  *
  * Routes are tried newest first; an unrouted request answers 599, loudly, so a
  * test that forgot to route a call fails rather than passes by accident.

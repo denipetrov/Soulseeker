@@ -162,6 +162,13 @@ Blizzard's id (`classId`, `specId`, `raceId`, `heroTalentId`), the same on PvP a
 | `GET /pve/tier-list?region=world` | Every Mythic+ spec scored 0–100 and ranked S to D |
 | `GET /pve/mplus-cutoffs?region=world&season=current` | Percentile cutoffs, day by day (Raider.io) |
 
+**News**
+
+| Route | Purpose |
+| --- | --- |
+| `GET /news/forum-posts?page=1&pageSize=20&categoryId=171` | Blizzard's latest forum posts (Blue Tracker), previews, newest first, paged |
+| `GET /news/forum-post?id=31190437` | One of those posts in full (HTML and Markdown), from the forum, cached for an hour |
+
 **Hidden players and guilds**
 
 | Route | Purpose |
@@ -233,6 +240,7 @@ src/
   pvp/                        PvP endpoints; specs.ts lists every class and spec
   pve/                        PvE endpoints; shared/ holds the season resolver and guild join
   localization/               /i18n/names: translated game names from Blizzard
+  news/                       /news/*: Blue Tracker posts (forum_posts) and the forum client
   hidden/                     POST /admin/hidden, and the hidden list every reader checks
   health/  docs/              health endpoints; Swagger
 test/                         integration suite and its harness (test/support/)

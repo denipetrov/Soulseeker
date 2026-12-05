@@ -78,6 +78,7 @@ export async function bootTestApp(
     BLIZZARD_API_HOST_TEMPLATE: `${fakeUrl}/blizzard/{region}`,
     RAIDERIO_API_BASE_URL: `${fakeUrl}/raiderio`,
     RANKWARDEN_BASE_URL: `${fakeUrl}/rankwarden`,
+    FORUM_BASE_URL: `${fakeUrl}/forum`,
     TURNSTILE_VERIFY_URL: `${fakeUrl}/turnstile`,
     CORS_ORIGINS: TEST_ORIGIN,
     ...options.env,

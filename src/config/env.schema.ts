@@ -316,6 +316,15 @@ export const envSchema = z.object({
    */
   BUDGET_WAIT_MS: nonNegativeInt(2_000),
 
+  /**
+   * Blizzard's forums (Discourse), for the full text of a Blue Tracker post.
+   * Public and keyless; the forum rate-limits anonymous clients by address, so
+   * every post is cached and each is fetched once across replicas.
+   */
+  FORUM_BASE_URL: baseUrl('https://us.forums.blizzard.com/en/wow'),
+  FORUM_REQUEST_TIMEOUT_MS: positiveInt(10_000),
+  FORUM_RETRY_LIMIT: nonNegativeInt(1),
+
   // Rankwarden's sync endpoints, cluster-internal.
   RANKWARDEN_BASE_URL: baseUrl('http://localhost:3000'),
   RANKWARDEN_TIMEOUT_MS: positiveInt(10_000),
@@ -425,6 +434,13 @@ export const envSchema = z.object({
   MPLUS_RUNS_CACHE_TTL_SECONDS: positiveInt(300),
   /** How long one run's details from Raider.io are reused: a finished run does not change. */
   MPLUS_RUN_CACHE_TTL_SECONDS: positiveInt(86_400),
+  /**
+   * How long one page of the forum news list, and the list's total, are reused.
+   * Rankwarden reads the Blue Tracker every few hours.
+   */
+  FORUM_POSTS_CACHE_TTL_SECONDS: positiveInt(300),
+  /** How long one forum post's full text is reused. Blizzard edits posts, hotfix notes most. */
+  FORUM_POST_CACHE_TTL_SECONDS: positiveInt(3_600),
   /** How long one season and region's cutoff analysis from Raider.io is reused. */
   MPLUS_CUTOFFS_CACHE_TTL_SECONDS: positiveInt(3_600),
   /** A boss kill is history: it does not change once it happened. */

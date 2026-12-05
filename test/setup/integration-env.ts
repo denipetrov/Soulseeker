@@ -19,4 +19,5 @@ process.env.RAIDER_IO_API_KEY = 'test-raiderio-key';
 process.env.BLIZZARD_API_HOST_TEMPLATE = 'http://127.0.0.1:9/{region}';
 process.env.RAIDERIO_API_BASE_URL = 'http://127.0.0.1:9/raiderio';
 process.env.RANKWARDEN_BASE_URL = 'http://127.0.0.1:9/rankwarden';
+process.env.FORUM_BASE_URL = 'http://127.0.0.1:9/forum';
 process.env.TURNSTILE_VERIFY_URL = 'http://127.0.0.1:9/turnstile';

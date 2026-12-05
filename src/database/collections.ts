@@ -40,6 +40,9 @@ export const Collections = {
 
   // Hidden players and guilds (Rankwarden's `POST /hidden`): the list itself.
   HiddenEntries: 'hidden_entries',
+
+  // News: the latest Blizzard posts from the forums' Blue Tracker, previews only.
+  ForumPosts: 'forum_posts',
 } as const;
 
 export type ReadCollection = (typeof Collections)[keyof typeof Collections];
@@ -56,6 +59,10 @@ export const Indexes = {
   MplusCharacterSearch: 'mplus_character_search',
   /** `{ searchName: 1 }` on `guilds`. */
   GuildSearch: 'guild_search',
+  /** `{ id: 1 }`, unique, on `forum_posts`: the post, and newest first read backwards. */
+  ForumPostId: 'forum_post_id',
+  /** `{ categoryId: 1, id: -1 }` on `forum_posts`: one forum category, newest first. */
+  ForumPostCategory: 'forum_post_category',
 } as const;
 
 /**

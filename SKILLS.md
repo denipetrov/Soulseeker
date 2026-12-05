@@ -100,6 +100,7 @@ Same as Rankwarden, on purpose: Node 24 (engines ≥ 22), TypeScript 6 strict ES
 | `PvpModule` | every `/pvp/*` route; `PvpSeasonsService`, `BoardEnricher` |
 | `PveModule` | every `/pve/*` route; `MplusSeasonResolver`, `GuildRefs`, `MplusSeasonsService`, `MplusRunsService` |
 | `CharactersModule` | read-side entities (`src/characters/entities/`) and the shared identity DTO |
+| `NewsModule` | `/news/*`; `ForumApi` (Blizzard's forums, one post at a time), `NewsService` |
 | `HealthModule` | `/health`, `/health/ready` |
 
 `configureApp()` (`src/configure-app.ts`) is shared by `main.ts` and the test harness.
@@ -1444,6 +1445,41 @@ encounter, with its boards (`bossRankings.<board>.<difficulty>`, the first 50 gu
     uncached.
 - **404** for a raid the catalogue lacks, or a boss the raid does not have.
 
+### News (Blue Tracker)
+
+`src/news/`. Blizzard staff posts from the US World of Warcraft forums' Blue Tracker.
+Blizzard has no official API for them; the forums run on Discourse, whose pages answer
+JSON. Rankwarden's news job reads the tracker feed every few hours into `forum_posts`
+(the latest `NEWS_PAGES` × 20 posts, previews only, no text). Soulseeker serves:
+
+- **`GET /news/forum-posts?page=&pageSize=&categoryId=`**: the previews from `forum_posts`,
+  newest first by `id` (the forum assigns ids in posting order). `pageSize` defaults to
+  20, at most 100. `categoryId` narrows to one forum category (171 is the hotfix notes,
+  for example). Hints `forum_post_id` without a category and `forum_post_category` with
+  one. A page and the total are cached for `FORUM_POSTS_CACHE_TTL_SECONDS` (300).
+  - Each post: `id`, `topicId`, `topicTitle`, `topicSlug`, `url` (made absolute with
+    `FORUM_BASE_URL`), `postsCount`, `author`, `categoryId`, `postType`, `createdAt`.
+  - `createdAt` is null for documents Rankwarden stored before it kept the date (all of the
+    dev DB on 2026-12-05); its next run fills them in.
+- **`GET /news/forum-post?id=`**: one post in full. Only a post in `forum_posts`: anything
+  else is a 404 without asking the forum, so this is not a proxy for the whole forum.
+  - `ForumApi` reads `<FORUM_BASE_URL>/posts/<id>.json`: public, no key, no budget. The
+    forum rate-limits anonymous clients by address, and a 429 is retried after its
+    `Retry-After`. Health is reported as the `forum` upstream.
+  - What the forum says is cached per post for `FORUM_POST_CACHE_TTL_SECONDS` (3600),
+    once across replicas (`acrossReplicas`). The preview fields are read from
+    `forum_posts` on every request. Blizzard edits posts (hotfix notes most of all), so
+    the hour keeps edits reasonably fresh.
+  - Adds `postNumber`, `updatedAt`, `authorTitle`, `avatarUrl` (120 px, absolute),
+    `html`, `markdown`, `replyCount` and `fetchedAt`. `createdAt` falls back to the
+    forum's date.
+  - `html` is the forum's `cooked` HTML with root-relative and protocol-relative
+    `href`/`src`/`srcset` made absolute. It is **not sanitized**: the front end must
+    sanitize it (e.g. DOMPurify) before inserting it. `markdown` is the forum's `raw`.
+  - A forum 404 or 403, or a post marked deleted or hidden, is a 404 and is not cached. Any
+    other failure is a 502.
+- **Tests:** `test/news.spec.ts` (a fake forum at `/forum/…`), `src/news/news.mapper.spec.ts`.
+
 ### Hidden players and guilds
 
 Rankwarden can hide a player or a guild (`POST /hidden` there, commit 45f842f, 2026-11-25).
@@ -1604,8 +1640,8 @@ make scraping harder.
 ## 10. Health and logging
 
 - `/health` is liveness and touches nothing. `/health/ready` pings MongoDB and Redis
-  (both hard dependencies, 503 if either is down). Blizzard, Raider.io and Rankwarden
-  are observed from real traffic: a `down` upstream degrades the status to `degraded`
+  (both hard dependencies, 503 if either is down). Blizzard, Raider.io, Rankwarden and
+  the forum are observed from real traffic: a `down` upstream degrades the status to `degraded`
   but keeps 200.
 - The readiness body includes the budget usage. The public HTTPRoute redirects
   `/health/ready` to `/health`, so that detail stays inside the cluster.
@@ -1725,6 +1761,7 @@ Each endpoint has one integration file:
 | `/pve/spec-representation` | `test/pve-spec-representation.spec.ts` |
 | `/pve/tier-list` | `test/pve-tier-list.spec.ts` |
 | `/pve/mplus-cutoffs` | `test/pve-mplus-cutoffs.spec.ts` |
+| `/news/forum-posts`, `/news/forum-post` | `test/news.spec.ts` |
 
 ### 13.4 Live smoke test
 

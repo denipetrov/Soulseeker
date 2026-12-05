@@ -80,6 +80,7 @@ export class HealthController {
       blizzard: upstream(UpstreamProvider.Blizzard),
       raiderio: upstream(UpstreamProvider.RaiderIo),
       rankwarden: upstream(UpstreamProvider.Rankwarden),
+      forum: upstream(UpstreamProvider.Forum),
     } satisfies Record<UpstreamProvider, { status: DependencyStatus }>;
 
     const overall = worstOf([

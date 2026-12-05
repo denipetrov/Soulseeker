@@ -8,6 +8,7 @@ import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
 import { HiddenModule } from './hidden/hidden.module.js';
 import { LocalizationModule } from './localization/localization.module.js';
+import { NewsModule } from './news/news.module.js';
 import { PveModule } from './pve/pve.module.js';
 import { PvpModule } from './pvp/pvp.module.js';
 import { RedisModule } from './redis/redis.module.js';
@@ -26,6 +27,7 @@ import { SearchModule } from './search/search.module.js';
     PvpModule,
     PveModule,
     LocalizationModule,
+    NewsModule,
     HealthModule,
   ],
 })

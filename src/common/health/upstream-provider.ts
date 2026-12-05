@@ -11,6 +11,8 @@ export const UpstreamProvider = {
   Blizzard: 'blizzard',
   RaiderIo: 'raiderio',
   Rankwarden: 'rankwarden',
+  /** Blizzard's forums, for a news post's full text. */
+  Forum: 'forum',
 } as const;
 export type UpstreamProvider = (typeof UpstreamProvider)[keyof typeof UpstreamProvider];
 
