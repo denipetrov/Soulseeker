@@ -68,7 +68,22 @@ const EXAMPLE: PvpSeasonRewardsResponse = {
         name: 'Astral Gladiator’s Plate Armor',
         elite: true,
         classes: [{ id: 1, name: 'Warrior' }],
-        itemIds: [230613, 230614, 230615],
+        pieces: [
+          {
+            slot: 'HEAD',
+            appearanceId: 112345,
+            displayId: 681234,
+            icon: 'https://render.worldofwarcraft.com/us/icons/56/6987654.jpg',
+            itemIds: [230613, 230632],
+          },
+          {
+            slot: 'SHOULDER',
+            appearanceId: 112346,
+            displayId: 681235,
+            icon: 'https://render.worldofwarcraft.com/us/icons/56/6987655.jpg',
+            itemIds: [230614],
+          },
+        ],
       },
     ],
     provisional: false,
@@ -108,7 +123,8 @@ export class PvpSeasonRewardsController {
       'the same in every region, from The Burning Crusade Season 1 on. Without `season`, ' +
       'the newest season. `includeSeasons=true` adds every season with rewards, newest ' +
       'first, for a season picker: request it once, then ask for a season at a time. ' +
-      '`provisional` is true while the running season’s rewards may still change. ' +
+      'Each set lists its `pieces` in paper-doll order: the slot, an icon, and the `displayId` a ' +
+      '3D model viewer takes for that slot. `provisional` is true while the running season’s rewards may still change. ' +
       'Cached for an hour.',
   })
   @ApiZodQuery(pvpSeasonRewardsQuerySchema)

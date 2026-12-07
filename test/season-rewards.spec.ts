@@ -31,7 +31,16 @@ const set = (classId: number) => ({
   name: `Set ${classId}`,
   elite: true,
   classes: [{ id: classId, name: `Class ${classId}` }],
-  itemIds: [1, 2, 3],
+  pieces: [
+    {
+      slot: 'HEAD',
+      appearanceId: 100 + classId,
+      displayId: 9000 + classId,
+      icon: `https://render.example/icons/${classId}.jpg`,
+      itemIds: [1, 2],
+    },
+    { slot: 'FEET', appearanceId: 200 + classId, displayId: 0, icon: null, itemIds: [3] },
+  ],
 });
 
 const UPDATED = new Date('2026-12-01T00:00:00Z');
@@ -169,6 +178,27 @@ describe('GET /pvp/season-rewards', () => {
         prefix: `Prefix ${seasonId}`,
       })),
     );
+  });
+
+  it('sends each set’s pieces as stored, and nothing Rankwarden adds that it does not know', async () => {
+    const rewards = db.collection('pvp_season_rewards');
+    await rewards.updateOne(
+      { seasonId: 41 },
+      { $set: { 'sets.0.internal': true, 'sets.0.pieces.0.wagoRow': 7, futureField: 'x' } },
+    );
+
+    try {
+      const { body } = await get('/pvp/season-rewards?season=41');
+      const season = body.season as Json;
+
+      expect(season).not.toHaveProperty('futureField');
+      expect((season.sets as Json[])[0]).toEqual(set(1));
+    } finally {
+      await rewards.updateOne(
+        { seasonId: 41 },
+        { $unset: { 'sets.0.internal': '', 'sets.0.pieces.0.wagoRow': '', futureField: '' } },
+      );
+    }
   });
 
   it('takes `current` as the newest season', async () => {

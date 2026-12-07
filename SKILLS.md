@@ -1179,14 +1179,17 @@ the file does not have yet, builds them at runtime from the game data. Shared pi
   every season with rewards, newest first, for a season picker; otherwise `seasons` is null.
 - **Answer.** `{ season, seasons }`. A PvP season has `prefix` ("Astral"), `gladiatorMount`,
   `viciousMounts` (one per faction, Shadowlands on), and `sets` (one per class, or per armour
-  type in BfA and early Shadowlands, each with `elite`, `classes` and `itemIds`). A Mythic+
+  type in BfA and early Shadowlands, each with `elite`, `classes` and `pieces`: one per
+  appearance in paper-doll order, with `slot` (`HEAD` … `OFF_HAND`), `appearanceId`,
+  `displayId` (what a 3D model viewer takes for the slot), `icon` (Blizzard's render CDN,
+  56 px, or null) and the set's `itemIds` with that appearance). A Mythic+
   season has `rewards`, one per achievement in tier order (`explorer` … `myth`, then `title`
   for the top 0.1% and `champion`), each with its `title`, `mount` or `item`. Mounts carry
   `mountId`, `spellId`, `faction` and a render `image`. `provisional` is true for a runtime
   build Rankwarden has not settled (`source: runtime`, no `settledAt`): the running season's
   rewards may still change. The bookkeeping (`source`, `settledAt`, `endedSeenAt`,
-  `updatedAt`) is never sent; the mappers pick fields, so a new Rankwarden field stays out
-  until it is added here.
+  `updatedAt`) is never sent; the mappers pick fields down to each set piece, so a new
+  Rankwarden field stays out until it is added here.
 - **Order.** PvP by `seasonId` descending. Mythic+ by the catalogue (`PveCatalogue`: newest
   expansion, then the latest to open); a slug the catalogue does not list goes last.
 - **404** for a season with no rewards, checked against the cached list before any read
@@ -1194,8 +1197,9 @@ the file does not have yet, builds them at runtime from the game data. Shared pi
   Legion slug such as `season-7.3.2` is not a slug) or an `includeSeasons` other than
   `true`/`false`.
 - **Cache.** The list (`pvp:season-rewards:seasons`, `pve:season-rewards:seasons`) and each
-  season (`…:<seasonId>`, `…:<slug>`) apart, for `SEASON_REWARDS_CACHE_TTL_SECONDS` (1 h).
-  One PvP season is ~2–4 KB, the PvP list ~5 KB. Uses the `pvp_season_rewards_season` and
+  season (`pvp:season-rewards:v2:<seasonId>`, `pve:season-rewards:<slug>`) apart, for
+  `SEASON_REWARDS_CACHE_TTL_SECONDS` (1 h); `v2` is the `pieces` shape. One PvP season is
+  ~7–20 KB before compression, the PvP list ~5 KB. Uses the `pvp_season_rewards_season` and
   `mplus_season_rewards_slug` indexes by name.
 
 ### PvE Mythic+ compositions

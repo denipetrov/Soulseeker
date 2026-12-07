@@ -9,6 +9,7 @@ import { isProvisional } from '../../seasons/season-rewards.js';
 import type { PvpSeasonRewardsQuery } from './dto/pvp-season-rewards-query.dto.js';
 import type {
   PvpRewardSeason,
+  PvpRewardSet,
   PvpSeasonRewards,
   PvpSeasonRewardsDocument,
   PvpSeasonRewardsResponse,
@@ -23,13 +24,26 @@ export const pvpSeasonRewardsOf = (document: PvpSeasonRewardsDocument): PvpSeaso
   prefix: document.prefix,
   gladiatorMount: document.gladiatorMount ?? null,
   viciousMounts: document.viciousMounts ?? [],
-  sets: document.sets ?? [],
+  sets: (document.sets ?? []).map((set): PvpRewardSet => ({
+    transmogSetId: set.transmogSetId,
+    name: set.name,
+    elite: set.elite,
+    classes: set.classes.map((cls) => ({ id: cls.id, name: cls.name })),
+    pieces: (set.pieces ?? []).map((piece) => ({
+      slot: piece.slot,
+      appearanceId: piece.appearanceId,
+      displayId: piece.displayId,
+      icon: piece.icon ?? null,
+      itemIds: piece.itemIds ?? [],
+    })),
+  })),
   provisional: isProvisional(document),
 });
 
-/** The season list's key in Redis, under the cache prefix; one season's is `…:<seasonId>`. */
+/** The season list's key in Redis, under the cache prefix; one season's is `pvp:season-rewards:v2:<seasonId>`. */
 export const PVP_REWARD_SEASONS_CACHE_KEY = 'pvp:season-rewards:seasons';
-const seasonKey = (seasonId: number) => `pvp:season-rewards:${seasonId}`;
+/** `v2`: sets carry `pieces` (slot, appearance, display id, icon) instead of a flat `itemIds`. */
+const seasonKey = (seasonId: number) => `pvp:season-rewards:v2:${seasonId}`;
 
 /**
  * What each PvP season awarded beyond its titles and cutoffs — the Gladiator

@@ -12,7 +12,37 @@ export interface PvpRewardSet {
    * the season's sets were per armour type (Battle for Azeroth, early Shadowlands).
    */
   classes: { id: number; name: string }[];
-  /** The items making up the appearance, for icons via Blizzard's item media. */
+  /** One per appearance, in paper-doll order (head, shoulder, back, chest … feet, weapons). */
+  pieces: PvpRewardSetPiece[];
+}
+
+/** A slot on the paper doll, as Rankwarden names it. */
+export type PvpRewardSlot =
+  | 'HEAD'
+  | 'SHOULDER'
+  | 'BACK'
+  | 'CHEST'
+  | 'SHIRT'
+  | 'TABARD'
+  | 'WRIST'
+  | 'HANDS'
+  | 'WAIST'
+  | 'LEGS'
+  | 'FEET'
+  | 'MAIN_HAND'
+  | 'RANGED'
+  | 'OFF_HAND';
+
+/** One piece of a set: one appearance, whichever of its items is shown. */
+export interface PvpRewardSetPiece {
+  slot: PvpRewardSlot;
+  /** The game's `ItemAppearance` id. */
+  appearanceId: number;
+  /** The game's `ItemDisplayInfo` id: what a 3D model viewer is given for the slot. */
+  displayId: number;
+  /** The appearance's icon on Blizzard's render CDN (56 px), or null where the game has none. */
+  icon: string | null;
+  /** The items with this appearance in the set, the set's own item first. */
   itemIds: number[];
 }
 
