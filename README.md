@@ -125,7 +125,7 @@ All need a token except health and `/oidc`. Full parameters and responses are in
 | Route | Purpose |
 | --- | --- |
 | `GET /pvp/seasons` | Every PvP season, newest first: per region its dates, live/final flags and 3v3 and RBG title cutoffs |
-| `GET /pvp/season-rewards?season=42&includeSeasons=true` | One season's Gladiator and Vicious mounts and class sets (default: the newest); `includeSeasons=true` adds every season, for a picker |
+| `GET /pvp/season-rewards?season=42&includeSeasons=true` | One season's titles and mounts, by achievement (default: the newest); `includeSeasons=true` adds every season, for a picker |
 | `GET /pvp/leaderboard?region=eu&seasonId=42&bracket=3v3&page=1` | A ladder page, live or archived; optional `class`/`spec`, or `role`/`subRole` |
 | `GET /pvp/cutoffs?region=eu&bracket=shuffle` | Title cutoffs and how many of each spec reach them, optionally for one `role`/`subRole`; with `class`+`spec`, the characters |
 | `GET /pvp/tier-list?region=eu&bracket=shuffle` | Every spec scored 0–100 and ranked S to D; tanks × 0.5 in arena (kept in D unless an outlier), tanks × 1.3 and healers × 1.1 in RBG and Blitz |
@@ -162,7 +162,7 @@ Blizzard's id (`classId`, `specId`, `raceId`, `heroTalentId`), the same on PvP a
 | `GET /pve/spec-representation?region=world&dungeonSlug=all&season=current` | Spec shares in a season's best runs |
 | `GET /pve/tier-list?region=world` | Every Mythic+ spec scored 0–100 and ranked S to D |
 | `GET /pve/mplus-cutoffs?region=world&season=current` | Percentile cutoffs, day by day (Raider.io) |
-| `GET /pve/season-rewards?season=season-mn-2&includeSeasons=true` | One Mythic+ season's achievement rewards, titles and mounts (default: the newest); `includeSeasons=true` adds every season, for a picker |
+| `GET /pve/season-rewards?season=season-mn-2&includeSeasons=true` | One Mythic+ season's titles and mounts, by achievement (default: the newest); `includeSeasons=true` adds every season, for a picker |
 
 **News**
 

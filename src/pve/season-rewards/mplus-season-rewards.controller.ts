@@ -20,57 +20,49 @@ import {
 import type { MplusSeasonRewardsResponse } from './mplus-season-rewards.types.js';
 import { MplusSeasonRewardsService } from './mplus-season-rewards.service.js';
 
-const SEASON = 'Midnight Keystone';
-
 const EXAMPLE: MplusSeasonRewardsResponse = {
   season: {
     slug: 'season-mn-2',
-    name: 'Midnight Season 2',
+    name: 'MN Season 2',
+    label: 'Midnight Season 2',
     expansion: 'Midnight',
-    expansionSeason: 2,
-    rewards: [
+    achievements: [
       {
         achievementId: 62446,
-        achievementName: `${SEASON} Conqueror: Season 2`,
-        tier: 'conqueror',
-        description: 'Title: The Venomous',
+        name: 'Midnight Keystone Conqueror: Season 2',
+        reward: 'Title: The Venomous',
         title: 'The Venomous',
         mount: null,
         item: null,
       },
       {
         achievementId: 62447,
-        achievementName: `${SEASON} Master: Season 2`,
-        tier: 'master',
-        description: 'Mount: Breath of Blight',
+        name: 'Midnight Keystone Master: Season 2',
+        reward: 'Mount: Breath of Blight',
         title: null,
         mount: {
-          mountId: 3063,
+          id: 3063,
           name: 'Breath of Blight',
-          spellId: 1301070,
-          faction: null,
-          achievementId: 62447,
-          achievementName: `${SEASON} Master: Season 2`,
           creatureDisplayId: 145433,
           image: 'https://render.worldofwarcraft.com/us/npcs/zoom/creature-display-145433.jpg',
         },
-        item: null,
+        item: { id: 262011, name: 'Breath of Blight' },
       },
       {
         achievementId: 62436,
-        achievementName: 'Venomous Hero: Midnight Season 2',
-        tier: 'title',
-        description: 'Title: The Venomous Hero',
+        name: 'Venomous Hero: Midnight Season 2',
+        reward: 'Title: The Venomous Hero',
         title: 'The Venomous Hero',
         mount: null,
         item: null,
       },
     ],
-    provisional: false,
+    pvpSeasonId: 42,
+    provisional: true,
   },
   seasons: [
-    { slug: 'season-mn-2', name: 'Midnight Season 2', expansion: 'Midnight', expansionSeason: 2 },
-    { slug: 'season-mn-1', name: 'Midnight Season 1', expansion: 'Midnight', expansionSeason: 1 },
+    { slug: 'season-mn-2', name: 'MN Season 2', label: 'Midnight Season 2', expansion: 'Midnight' },
+    { slug: 'season-mn-1', name: 'MN Season 1', label: 'Midnight Season 1', expansion: 'Midnight' },
   ],
 };
 
@@ -87,12 +79,12 @@ export class MplusSeasonRewardsController {
   @ApiOperation({
     summary: 'What a Mythic+ season’s achievements awarded: titles and mounts',
     description:
-      'One Mythic+ season’s rewards, by achievement, in tier order (explorer, conqueror, ' +
-      'master, hero, legend, myth, then the top 0.1% `title` and the `champion` mount), the ' +
-      'same in every region, from Battle for Azeroth Season 4 on. Without `season`, the ' +
-      'newest season. `includeSeasons=true` adds every season with rewards, newest first, ' +
-      'for a season picker. `provisional` is true while the running season’s rewards may ' +
-      'still change. Cached for an hour.',
+      'One Mythic+ season’s achievements that award something — the Keystone tiers’ titles ' +
+      'and mounts and the top 0.1% title — as Blizzard describes them, the same in every ' +
+      'region. Seasons Blizzard serves nothing for (Legion, Battle for Azeroth Season 1) are ' +
+      'not listed. Without `season`, the newest season. `includeSeasons=true` adds every ' +
+      'season with rewards, newest first, for a season picker. `provisional` is true until ' +
+      'the season is over and Rankwarden has read it a last time. Cached for an hour.',
   })
   @ApiZodQuery(mplusSeasonRewardsQuerySchema)
   @ApiOkResponse({ description: 'The season’s rewards.', schema: { example: EXAMPLE } })

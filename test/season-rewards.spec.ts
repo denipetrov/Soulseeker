@@ -15,97 +15,171 @@ let db: Db;
 let drop: () => Promise<void>;
 let token: string;
 
-const mount = (mountId: number, name: string) => ({
-  mountId,
-  name,
-  spellId: mountId * 10,
-  faction: null,
-  achievementId: null,
-  achievementName: null,
-  creatureDisplayId: mountId * 100,
-  image: `https://render.example/${mountId}.jpg`,
+const mount = (id: number) => ({
+  id,
+  name: `Mount ${id}`,
+  creatureDisplayId: id * 10,
+  image: `https://render.example/${id}.jpg`,
 });
 
-const set = (classId: number) => ({
-  transmogSetId: 4000 + classId,
-  name: `Set ${classId}`,
-  elite: true,
-  classes: [{ id: classId, name: `Class ${classId}` }],
-  pieces: [
-    {
-      slot: 'HEAD',
-      appearanceId: 100 + classId,
-      displayId: 9000 + classId,
-      icon: `https://render.example/icons/${classId}.jpg`,
-      itemIds: [1, 2],
-    },
-    { slot: 'FEET', appearanceId: 200 + classId, displayId: 0, icon: null, itemIds: [3] },
-  ],
-});
-
-const UPDATED = new Date('2026-12-01T00:00:00Z');
-
-/** Seasons 40 to 42; 42 is the running one, built by Rankwarden and not settled yet. */
-const PVP = [40, 41, 42].map((seasonId) => ({
-  seasonId,
-  expansion: seasonId === 40 ? 'The War Within' : 'Midnight',
-  expansionSeason: seasonId === 40 ? 3 : seasonId - 40,
-  name: `Season ${seasonId}`,
-  prefix: `Prefix ${seasonId}`,
-  gladiatorMount: mount(seasonId, `Gladiator ${seasonId}`),
-  viciousMounts: [],
-  sets: [set(1), set(2)],
-  ...(seasonId === 42
-    ? { source: 'runtime', endedSeenAt: null, settledAt: null }
-    : { source: 'catalogue' }),
-  updatedAt: UPDATED,
-}));
-
-const reward = (tier: string, achievementId: number) => ({
+/** An achievement as Rankwarden stores it, and so as it is answered. */
+const achievement = (achievementId: number | null, name: string, extra: object = {}) => ({
   achievementId,
-  achievementName: `${tier} achievement`,
-  tier,
-  description: `Title: The ${tier}`,
-  title: `The ${tier}`,
+  name,
+  reward: `Seasonal Character Title: ${name}`,
+  title: name,
   mount: null,
   item: null,
+  ...extra,
 });
 
-/**
- * Stored out of order, so the answer's order can only come from the
- * catalogue. `season-df-1` is not in the catalogue: it goes last.
- */
-const MPLUS = [
-  { slug: 'season-mn-1', expansion: 'Midnight', expansionSeason: 1 },
-  { slug: 'season-df-1', expansion: 'Dragonflight', expansionSeason: 1 },
-  { slug: 'season-tww-3', expansion: 'The War Within', expansionSeason: 3 },
-  { slug: 'season-mn-2', expansion: 'Midnight', expansionSeason: 2 },
-].map((season) => ({
-  ...season,
-  name: `${season.expansion} Season ${season.expansionSeason}`,
-  rewards: [reward('conqueror', 1), reward('master', 2)],
-  source: 'catalogue',
-  updatedAt: UPDATED,
-}));
+const LIVE_42 = [
+  achievement(62922, 'Venomous Gladiator: Midnight Season 2'),
+  achievement(62930, 'Gladiator: Midnight Season 2', {
+    mount: mount(2821),
+    item: { id: 275302, name: 'Mount 2821' },
+  }),
+  // No label in its name: outvoted.
+  achievement(62940, 'Hero of the Horde: Venomous'),
+];
+const ARCHIVED_41 = [
+  achievement(61001, 'Gladiator: Midnight Season 1'),
+  achievement(61002, 'Duelist: Midnight Season 1'),
+];
+/** Season 41 as a region that has not rolled over yet still has it: the archive wins. */
+const STALE_41 = [achievement(61001, 'Gladiator: Midnight Season 1 (stale)')];
+/** Names without a label: Blizzard's season name gives it. */
+const ARCHIVED_39 = [achievement(39001, 'Prized Gladiator'), achievement(39002, 'Prized Legend')];
+/** A legacy season, written by Rankwarden from its own data: no label anywhere. */
+const LEGACY_1 = [
+  {
+    achievementId: null,
+    name: 'Gladiator',
+    reward: null,
+    title: 'Gladiator',
+    mount: mount(169),
+    item: null,
+  },
+];
 
-const CATALOGUE = [
+const archiveSeason = (seasonId: number, region: string, extra: object) => ({
+  seasonId,
+  region,
+  startsAt: null,
+  endsAt: null,
+  archivedAt: new Date('2026-12-01'),
+  ...extra,
+});
+
+const ARCHIVE_SEASONS = [
+  ...['us', 'eu'].map((region) =>
+    archiveSeason(1, region, {
+      achievements: LEGACY_1,
+      achievementsSource: 'static',
+      unarchivable: true,
+    }),
+  ),
+  archiveSeason(39, 'us', {
+    name: 'Player vs. Player (The War Within Season 2)',
+    achievements: ARCHIVED_39,
+    achievementsSource: 'live',
+  }),
+  // Rewards not read yet: not listed.
+  archiveSeason(40, 'us', { name: null }),
+  ...['us', 'eu'].map((region) =>
+    archiveSeason(41, region, {
+      name: 'Player vs. Player (Midnight Season 1)',
+      achievements: ARCHIVED_41,
+      achievementsSource: 'live',
+    }),
+  ),
+];
+
+const seasonState = (region: string, seasonId: number, achievements?: object[]) => ({
+  region,
+  seasonId,
+  name: `Player vs. Player (Midnight Season ${seasonId - 40})`,
+  startsAt: new Date('2026-08-18'),
+  endsAt: null,
+  lastCompletedSeasonId: seasonId - 1,
+  observedAt: new Date('2026-12-01'),
+  ...(achievements ? { achievements } : {}),
+});
+
+const SEASON_STATE = [
+  seasonState('us', 42, LIVE_42),
+  seasonState('eu', 42, LIVE_42),
+  seasonState('kr', 42),
+  seasonState('tw', 41, STALE_41),
+];
+
+const keystone = (id: number, tier: string, season: number) =>
+  achievement(id, `Midnight Keystone ${tier}: Season ${season}`);
+
+const MPLUS_SEASONS = [
   {
     slug: 'season-tww-3',
     name: 'TWW Season 3',
     expansionId: 10,
     starts: { us: new Date('2025-08-12') },
-  },
-  {
-    slug: 'season-mn-1',
-    name: 'MN Season 1',
-    expansionId: 11,
-    starts: { us: new Date('2026-03-03') },
+    rewards: {
+      status: 'ok',
+      pvpSeasonId: 40,
+      label: 'The War Within Season 3',
+      achievements: [achievement(41001, 'The War Within Keystone Master: Season 3')],
+      fetchedAt: new Date('2026-03-01'),
+      finalised: true,
+    },
   },
   {
     slug: 'season-mn-2',
     name: 'MN Season 2',
     expansionId: 11,
     starts: { us: new Date('2026-08-18') },
+    rewards: {
+      status: 'ok',
+      pvpSeasonId: 42,
+      label: 'Midnight Season 2',
+      achievements: [keystone(62446, 'Conqueror', 2), keystone(62447, 'Master', 2)],
+      fetchedAt: new Date('2026-12-01'),
+      finalised: false,
+      attempts: 0,
+    },
+  },
+  {
+    slug: 'season-mn-1',
+    name: 'MN Season 1',
+    expansionId: 11,
+    starts: { us: new Date('2026-03-03') },
+    rewards: {
+      status: 'ok',
+      pvpSeasonId: 41,
+      label: 'Midnight Season 1',
+      achievements: [keystone(61446, 'Conqueror', 1)],
+      fetchedAt: new Date('2026-08-12'),
+      finalised: true,
+    },
+  },
+  {
+    slug: 'season-bfa-1',
+    name: 'BFA Season 1',
+    expansionId: 7,
+    starts: { us: new Date('2018-09-04') },
+    rewards: {
+      status: 'missing',
+      pvpSeasonId: null,
+      label: null,
+      achievements: [],
+      fetchedAt: new Date('2026-12-01'),
+      finalised: true,
+    },
+  },
+  // Not read yet.
+  {
+    slug: 'season-df-1',
+    name: 'DF Season 1',
+    expansionId: 9,
+    starts: { us: new Date('2022-12-12') },
   },
 ];
 
@@ -121,15 +195,9 @@ beforeAll(async () => {
   app = await bootTestApp({ env: { RATE_LIMIT_API_PER_MINUTE: '1000' } });
   ({ db, drop } = await openTestDatabase(app.dbName));
 
-  const pvp = db.collection('pvp_season_rewards');
-  await pvp.createIndex({ seasonId: 1 }, { name: 'pvp_season_rewards_season', unique: true });
-  await pvp.insertMany(PVP.map((season) => ({ ...season })));
-
-  const mplus = db.collection('mplus_season_rewards');
-  await mplus.createIndex({ slug: 1 }, { name: 'mplus_season_rewards_slug', unique: true });
-  await mplus.insertMany(MPLUS.map((season) => ({ ...season })));
-
-  await db.collection('mplus_seasons').insertMany(CATALOGUE.map((season) => ({ ...season })));
+  await db.collection('archive_seasons').insertMany(ARCHIVE_SEASONS.map((s) => ({ ...s })));
+  await db.collection('season_state').insertMany(SEASON_STATE.map((s) => ({ ...s })));
+  await db.collection('mplus_seasons').insertMany(MPLUS_SEASONS.map((s) => ({ ...s })));
 });
 
 afterAll(async () => {
@@ -144,90 +212,102 @@ beforeEach(async () => {
 });
 
 describe('GET /pvp/season-rewards', () => {
-  it('answers the newest season by default, without the season list or bookkeeping', async () => {
+  it('answers the live season by default, provisional, without the season list', async () => {
     const { status, body } = await get('/pvp/season-rewards');
 
     expect(status).toBe(200);
     expect(body).toEqual({
       season: {
         seasonId: 42,
-        name: 'Season 42',
+        label: 'Midnight Season 2',
         expansion: 'Midnight',
-        expansionSeason: 2,
-        prefix: 'Prefix 42',
-        gladiatorMount: mount(42, 'Gladiator 42'),
-        viciousMounts: [],
-        sets: [set(1), set(2)],
+        achievements: LIVE_42,
         provisional: true,
       },
       seasons: null,
     });
   });
 
-  it('answers a past season, final, and lists every season newest first on request', async () => {
-    const { status, body } = await get('/pvp/season-rewards?season=40&includeSeasons=true');
+  it('lists every season with achievements newest first, labelled where anything names it', async () => {
+    const { status, body } = await get('/pvp/season-rewards?includeSeasons=true');
 
     expect(status).toBe(200);
-    expect(body.season).toMatchObject({ seasonId: 40, prefix: 'Prefix 40', provisional: false });
-    expect(body.seasons).toEqual(
-      [42, 41, 40].map((seasonId) => ({
-        seasonId,
-        name: `Season ${seasonId}`,
-        expansion: seasonId === 40 ? 'The War Within' : 'Midnight',
-        expansionSeason: seasonId === 40 ? 3 : seasonId - 40,
-        prefix: `Prefix ${seasonId}`,
-      })),
-    );
+    expect(body.seasons).toEqual([
+      { seasonId: 42, label: 'Midnight Season 2', expansion: 'Midnight' },
+      { seasonId: 41, label: 'Midnight Season 1', expansion: 'Midnight' },
+      // From Blizzard's season name: the achievements carry no label.
+      { seasonId: 39, label: 'The War Within Season 2', expansion: 'The War Within' },
+      // Nothing names a legacy season.
+      { seasonId: 1, label: null, expansion: null },
+    ]);
   });
 
-  it('sends each set’s pieces as stored, and nothing Rankwarden adds that it does not know', async () => {
-    const rewards = db.collection('pvp_season_rewards');
-    await rewards.updateOne(
-      { seasonId: 41 },
-      { $set: { 'sets.0.internal': true, 'sets.0.pieces.0.wagoRow': 7, futureField: 'x' } },
+  it('answers a finished season from the archive, final, over a region still on it', async () => {
+    const { status, body } = await get('/pvp/season-rewards?season=41');
+
+    expect(status).toBe(200);
+    expect(body.season).toEqual({
+      seasonId: 41,
+      label: 'Midnight Season 1',
+      expansion: 'Midnight',
+      achievements: ARCHIVED_41,
+      provisional: false,
+    });
+  });
+
+  it('answers a legacy season, its achievement id null', async () => {
+    const { body } = await get('/pvp/season-rewards?season=1');
+
+    expect(body.season).toEqual({
+      seasonId: 1,
+      label: null,
+      expansion: null,
+      achievements: LEGACY_1,
+      provisional: false,
+    });
+  });
+
+  it('sends only the fields it knows, down to the mount', async () => {
+    const archive = db.collection('archive_seasons');
+    await archive.updateMany(
+      { seasonId: 39 },
+      {
+        $set: {
+          'achievements.0.internal': true,
+          'achievements.0.mount': { ...mount(5), wagoRow: 7 },
+        },
+      },
     );
 
     try {
-      const { body } = await get('/pvp/season-rewards?season=41');
-      const season = body.season as Json;
-
-      expect(season).not.toHaveProperty('futureField');
-      expect((season.sets as Json[])[0]).toEqual(set(1));
+      const { body } = await get('/pvp/season-rewards?season=39');
+      expect((body.season as { achievements: Json[] }).achievements[0]).toEqual({
+        ...ARCHIVED_39[0],
+        mount: mount(5),
+      });
     } finally {
-      await rewards.updateOne(
-        { seasonId: 41 },
-        { $unset: { 'sets.0.internal': '', 'sets.0.pieces.0.wagoRow': '', futureField: '' } },
-      );
+      await archive.updateMany({ seasonId: 39 }, { $set: { achievements: ARCHIVED_39 } });
     }
-  });
-
-  it('takes `current` as the newest season', async () => {
-    const { body } = await get('/pvp/season-rewards?season=current');
-
-    expect(body.season).toMatchObject({ seasonId: 42 });
   });
 
   it('serves a season from the cache once read', async () => {
+    const archive = db.collection('archive_seasons');
     await get('/pvp/season-rewards?season=41');
-    await db
-      .collection('pvp_season_rewards')
-      .updateOne({ seasonId: 41 }, { $set: { prefix: 'Changed' } });
+    await archive.updateMany({ seasonId: 41 }, { $set: { 'achievements.1.title': 'Changed' } });
 
     try {
       const { body } = await get('/pvp/season-rewards?season=41');
-      expect(body.season).toMatchObject({ prefix: 'Prefix 41' });
+      expect((body.season as { achievements: Json[] }).achievements[1]).toEqual(ARCHIVED_41[1]);
     } finally {
-      await db
-        .collection('pvp_season_rewards')
-        .updateOne({ seasonId: 41 }, { $set: { prefix: 'Prefix 41' } });
+      await archive.updateMany({ seasonId: 41 }, { $set: { achievements: ARCHIVED_41 } });
     }
   });
 
-  it('answers 404 for a season without rewards', async () => {
-    const { status, body } = await get('/pvp/season-rewards?season=7');
+  it.each(['40', '7'])('answers 404 for season %s, which has no achievements', async (season) => {
+    const { status, body } = await get(`/pvp/season-rewards?season=${season}`);
 
     expect(status).toBe(404);
-    expect(body).toMatchObject({ message: 'No rewards for PvP season 7' });
+    expect(body).toMatchObject({ message: `No rewards for PvP season ${season}` });
   });
 
   it.each(['abc', '0', '-1', '4.5'])('answers 400 for season=%s', async (season) => {
@@ -246,50 +326,66 @@ describe('GET /pvp/season-rewards', () => {
 });
 
 describe('GET /pve/season-rewards', () => {
-  it('answers the newest season by the catalogue, without the season list', async () => {
+  it('answers the newest season by default, provisional until finalised', async () => {
     const { status, body } = await get('/pve/season-rewards');
 
     expect(status).toBe(200);
     expect(body).toEqual({
       season: {
         slug: 'season-mn-2',
-        name: 'Midnight Season 2',
+        name: 'MN Season 2',
+        label: 'Midnight Season 2',
         expansion: 'Midnight',
-        expansionSeason: 2,
-        rewards: [reward('conqueror', 1), reward('master', 2)],
-        provisional: false,
+        achievements: [keystone(62446, 'Conqueror', 2), keystone(62447, 'Master', 2)],
+        pvpSeasonId: 42,
+        provisional: true,
       },
       seasons: null,
     });
   });
 
-  it('lists every season in the catalogue’s order, one it does not list last', async () => {
+  it('lists the seasons with achievements in the catalogue’s order', async () => {
     const { status, body } = await get(
       '/pve/season-rewards?season=season-tww-3&includeSeasons=true',
     );
 
     expect(status).toBe(200);
-    expect(body.season).toMatchObject({ slug: 'season-tww-3' });
-    expect((body.seasons as { slug: string }[]).map((season) => season.slug)).toEqual([
-      'season-mn-2',
-      'season-mn-1',
-      'season-tww-3',
-      'season-df-1',
-    ]);
-    expect((body.seasons as Json[])[0]).toEqual({
-      slug: 'season-mn-2',
-      name: 'Midnight Season 2',
-      expansion: 'Midnight',
-      expansionSeason: 2,
+    expect(body.season).toMatchObject({
+      slug: 'season-tww-3',
+      provisional: false,
+      pvpSeasonId: 40,
     });
+    expect(body.seasons).toEqual([
+      {
+        slug: 'season-mn-2',
+        name: 'MN Season 2',
+        label: 'Midnight Season 2',
+        expansion: 'Midnight',
+      },
+      {
+        slug: 'season-mn-1',
+        name: 'MN Season 1',
+        label: 'Midnight Season 1',
+        expansion: 'Midnight',
+      },
+      {
+        slug: 'season-tww-3',
+        name: 'TWW Season 3',
+        label: 'The War Within Season 3',
+        expansion: 'The War Within',
+      },
+    ]);
   });
 
-  it('answers 404 for a season without rewards', async () => {
-    const { status, body } = await get('/pve/season-rewards?season=season-bfa-1');
+  it.each(['season-bfa-1', 'season-df-1', 'season-xx-9'])(
+    'answers 404 for %s, which has no achievements',
+    async (season) => {
+      const { status, body } = await get(`/pve/season-rewards?season=${season}`);
 
-    expect(status).toBe(404);
-    expect(body).toMatchObject({ message: 'No rewards for Mythic+ season season-bfa-1' });
-  });
+      expect(status).toBe(404);
+      expect(body).toMatchObject({ message: `No rewards for Mythic+ season ${season}` });
+    },
+  );
 
   it('answers 400 for a season that is not a slug', async () => {
     const { status, body } = await get('/pve/season-rewards?season=Season%20MN%202');
@@ -301,8 +397,9 @@ describe('GET /pve/season-rewards', () => {
 
 describe('with no rewards stored', () => {
   beforeAll(async () => {
-    await db.collection('pvp_season_rewards').deleteMany({});
-    await db.collection('mplus_season_rewards').deleteMany({});
+    await db.collection('archive_seasons').updateMany({}, { $unset: { achievements: '' } });
+    await db.collection('season_state').updateMany({}, { $unset: { achievements: '' } });
+    await db.collection('mplus_seasons').updateMany({}, { $unset: { rewards: '' } });
   });
 
   it.each([

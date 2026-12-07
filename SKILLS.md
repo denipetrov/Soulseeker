@@ -290,7 +290,9 @@ detail and the cutoff of the ladder it shows, and what `GET /pvp/seasons` lists.
   `{ startsAt, endsAt, current, final, rewardsFetchedAt, cutoffs: { '3v3', rbg } }`, regions
   in that order, a region without a record absent.
   - `name` is the first non-null across regions; Blizzard left 40, 37 and 33 and older
-    unnamed, so it is null there. Seasons 22–26 have no dates and no cutoffs.
+    unnamed, so it is null there.
+  - Seasons before 27 are not listed: Rankwarden marks them `unarchivable` (Blizzard does
+    not serve them) and keeps them only for `/pvp/season-rewards`. The first is 27.
   - `current` at the top is "live in any region"; `final` is per region (archived).
   - Only the 3v3 and RBG cutoffs (`Cutoff`, same shape as the leaderboard's). The ~120
     per-spec Shuffle and Blitz cutoffs per season would make the list ~0.5 MB: they are
@@ -303,7 +305,9 @@ detail and the cutoff of the ladder it shows, and what `GET /pvp/seasons` lists.
     cutoffs).
   - `cutoff(region, id, bracket)`, by the ladder name: `3v3`, `rbg`, `shuffle-mage-fire`.
 - **Where the data comes from.** Rankwarden's `season_state` (the live season, with its
-  moving `rewards`) and `archive_seasons` (finished seasons, with final `rewards`). A
+  moving `rewards`) and `archive_seasons` (finished seasons, with final `rewards`), less
+  the `unarchivable` ones, which have no ladder: every consumer (leaderboard, cutoffs, tier
+  list, hero talents, character) then answers 404 for them. A
   season in both, because it ended and was archived but not yet replaced, is taken from
   the archive and still marked `current`.
 - **Cache.**
@@ -1167,40 +1171,42 @@ Raider.io's `mythic-plus/cutoff-analysis/summary` (`RaiderIoMythicPlusApi.getCut
 ### Season rewards (PvP and Mythic+)
 
 `GET /pvp/season-rewards?season=&includeSeasons=` (`src/pvp/season-rewards/`) and
-`GET /pve/season-rewards?season=&includeSeasons=` (`src/pve/season-rewards/`) read
-Rankwarden's `pvp_season_rewards` and `mplus_season_rewards`: one document per season, the
-same in every region. Rankwarden fills them from a reviewed catalogue file and, for a season
-the file does not have yet, builds them at runtime from the game data. Shared pieces are in
-`src/seasons/season-rewards.ts`.
+`GET /pve/season-rewards?season=&includeSeasons=` (`src/pve/season-rewards/`): the titles
+and mounts each season awards, by achievement, as Blizzard describes them. Rankwarden keeps
+them with the seasons themselves; there are no reward collections. Shared pieces (the
+achievement type and mapper, the label rules) are in `src/seasons/season-rewards.ts`.
 
-- **Parameters.** `season`: `current` (default), the newest season with rewards, or a PvP
-  season id (`1` = TBC Season 1, `42` = Midnight Season 2) or a Mythic+ slug
-  (`season-mn-2`; the first is `season-bfa-4`). `includeSeasons`: `true` adds `seasons`,
-  every season with rewards, newest first, for a season picker; otherwise `seasons` is null.
-- **Answer.** `{ season, seasons }`. A PvP season has `prefix` ("Astral"), `gladiatorMount`,
-  `viciousMounts` (one per faction, Shadowlands on), and `sets` (one per class, or per armour
-  type in BfA and early Shadowlands, each with `elite`, `classes` and `pieces`: one per
-  appearance in paper-doll order, with `slot` (`HEAD` … `OFF_HAND`), `appearanceId`,
-  `displayId` (what a 3D model viewer takes for the slot), `icon` (Blizzard's render CDN,
-  56 px, or null) and the set's `itemIds` with that appearance). A Mythic+
-  season has `rewards`, one per achievement in tier order (`explorer` … `myth`, then `title`
-  for the top 0.1% and `champion`), each with its `title`, `mount` or `item`. Mounts carry
-  `mountId`, `spellId`, `faction` and a render `image`. `provisional` is true for a runtime
-  build Rankwarden has not settled (`source: runtime`, no `settledAt`): the running season's
-  rewards may still change. The bookkeeping (`source`, `settledAt`, `endedSeenAt`,
-  `updatedAt`) is never sent; the mappers pick fields down to each set piece, so a new
-  Rankwarden field stays out until it is added here.
-- **Order.** PvP by `seasonId` descending. Mythic+ by the catalogue (`PveCatalogue`: newest
-  expansion, then the latest to open); a slug the catalogue does not list goes last.
-- **404** for a season with no rewards, checked against the cached list before any read
-  (`season-bfa-1`, `7`), and when nothing is stored. **400** for a malformed `season` (a
-  Legion slug such as `season-7.3.2` is not a slug) or an `includeSeasons` other than
-  `true`/`false`.
-- **Cache.** The list (`pvp:season-rewards:seasons`, `pve:season-rewards:seasons`) and each
-  season (`pvp:season-rewards:v2:<seasonId>`, `pve:season-rewards:<slug>`) apart, for
-  `SEASON_REWARDS_CACHE_TTL_SECONDS` (1 h); `v2` is the `pieces` shape. One PvP season is
-  ~7–20 KB before compression, the PvP list ~5 KB. Uses the `pvp_season_rewards_season` and
-  `mplus_season_rewards_slug` indexes by name.
+- **Sources.**
+  - PvP: `achievements` on `archive_seasons` (finished seasons) and `season_state` (the
+    live one). Per region, but the same in every region, so any region's document will do;
+    the archive wins over a region still on a finished season. Seasons before 27 are
+    `archive_seasons` documents Rankwarden writes from its own data (`achievementsSource:
+    'static'`, `unarchivable`, no dates).
+  - Mythic+: `mplus_seasons.rewards` (`status`, `pvpSeasonId`, `label`, `achievements`,
+    `finalised`). A season with no achievements (`missing`: Legion, BfA 1) is not listed.
+- **Parameters.** `season`: `current` (default), the newest season with achievements, or a
+  PvP season id / Mythic+ slug. `includeSeasons`: `true` adds `seasons`, newest first, for a
+  season picker; otherwise `seasons` is null.
+- **Answer.** `{ season, seasons }`. A season has `achievements`, each `{ achievementId (null
+  for TBC 1's Gladiator), name, reward, title, mount { id, name, creatureDisplayId, image },
+  item { id, name } }`, by achievement id. PvP adds `seasonId`, `label`, `expansion`;
+  Mythic+ adds `slug`, `name` (Raider.io's, "MN Season 2"), `label`, `expansion` and
+  `pvpSeasonId`. The mapper picks fields down to the mount, so a new Rankwarden field stays
+  out until it is added here. No tier sets: Rankwarden dropped them.
+- **Labels.** PvP: the "<expansion> Season <n>" most achievement names end in (as
+  Rankwarden's `seasonLabelOf`), else Blizzard's season `name` ("Player vs. Player (…)").
+  Seasons 1–15 have neither ("Gladiator: Season 14"), so their `label` is null; Rankwarden
+  has the labels (`LEGACY_PVP_SEASONS`) but does not store them. Seasons 16–26 read as
+  Blizzard names them ("Warlords Season 3"). Mythic+: `rewards.label`.
+- **`provisional`.** PvP: the season came from `season_state`, so it is live and re-read.
+  Mythic+: `rewards.finalised` is not true.
+- **Order.** PvP by `seasonId` descending. Mythic+ by the catalogue's rule (`newestFirst`:
+  newest expansion, then the latest to open).
+- **404** for a season with no achievements, checked against the cached list before any
+  read, and when nothing is stored. **400** for a malformed `season` or `includeSeasons`.
+- **Cache.** The list (`pvp:season-rewards:v3:seasons`, `pve:season-rewards:v2:seasons`) and
+  each season (`…:<seasonId>`, `…:<slug>`) apart, for `SEASON_REWARDS_CACHE_TTL_SECONDS`
+  (1 h). One PvP season is ~4 KB.
 
 ### PvE Mythic+ compositions
 
@@ -1877,7 +1883,7 @@ Raider.io quota); **S** marks a write to Rankwarden through its sync endpoint.
 | `/session` | 200, `subject` starts `anon:`, `scopes` `["api:read"]` |
 | `/search/suggestions?type=pvp&q=pe` | 200, `characters` ≤ 100, `guilds` `[]` |
 | `/search/suggestions?type=pve&q=ec` | 200, `characters` and `guilds` |
-| `/pvp/seasons` | 200, 21 seasons (42 → 22), 42 `current` with four regions, `endsAt: null` |
+| `/pvp/seasons` | 200, 16 seasons (42 → 27), 42 `current` with four regions, `endsAt: null` |
 | `/pvp/leaderboard?region=us&seasonId=42&bracket=3v3&pageSize=3` | 200, `current: true`, 3 entries, ratings non-increasing |
 | `/pvp/leaderboard?region=world&seasonId=42&bracket=3v3` | 200, `cutoff: null`, `regionCutoffs`, each entry has `region` |
 | `/pvp/leaderboard?region=us&seasonId=42&bracket=shuffle-mage-fire` | 200, every entry's `bracket` is `shuffle-mage-fire` |
@@ -1906,8 +1912,8 @@ Raider.io quota); **S** marks a write to Rankwarden through its sync endpoint.
 | `/pve/spec-representation?region=world` | 200, `percent`s sum to ~100 |
 | `/pve/tier-list?region=world` | 200, `minScore` 2000, 40 specs |
 | `/pve/mplus-cutoffs?region=us` | 200 **U**, `populations` and `history` |
-| `/pvp/season-rewards?includeSeasons=true` | 200, season 42 with 13 `sets`, `seasons` 42 → 1 |
-| `/pve/season-rewards?includeSeasons=true` | 200, `season-mn-2`, `seasons` `season-mn-2` → `season-bfa-4` (14) |
+| `/pvp/season-rewards?includeSeasons=true` | 200, season 42 `provisional`, ~14 `achievements` with the Gladiator mount; `seasons` 42 → 1 |
+| `/pve/season-rewards?includeSeasons=true` | 200 once Rankwarden has read the Mythic+ rewards, `season-mn-2` first |
 
 Send a second identical request to see the cache: the same body, much faster. A
 `forceRefresh=true` repeated within 5 minutes is ignored. **Never loop the U rows**: each

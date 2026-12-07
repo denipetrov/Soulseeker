@@ -20,89 +20,48 @@ import {
 import type { PvpSeasonRewardsResponse } from './pvp-season-rewards.types.js';
 import { PvpSeasonRewardsService } from './pvp-season-rewards.service.js';
 
-const render = (id: number) =>
-  `https://render.worldofwarcraft.com/us/npcs/zoom/creature-display-${id}.jpg`;
-
 const EXAMPLE: PvpSeasonRewardsResponse = {
   season: {
-    seasonId: 40,
-    name: 'The War Within Season 3',
-    expansion: 'The War Within',
-    expansionSeason: 3,
-    prefix: 'Astral',
-    gladiatorMount: {
-      mountId: 2326,
-      name: 'Astral Gladiator’s Fel Bat',
-      spellId: 472157,
-      faction: null,
-      achievementId: 41049,
-      achievementName: 'Gladiator: The War Within Season 3',
-      creatureDisplayId: 136759,
-      image: render(136759),
-    },
-    viciousMounts: [
+    seasonId: 42,
+    label: 'Midnight Season 2',
+    expansion: 'Midnight',
+    achievements: [
       {
-        mountId: 2570,
-        name: 'Vicious Void Creeper',
-        spellId: 1234820,
-        faction: 'ALLIANCE',
-        achievementId: null,
-        achievementName: null,
-        creatureDisplayId: 129220,
-        image: render(129220),
+        achievementId: 62922,
+        name: 'Venomous Gladiator: Midnight Season 2',
+        reward: 'Character Title: Venomous Gladiator',
+        title: 'Venomous Gladiator',
+        mount: null,
+        item: null,
       },
       {
-        mountId: 2571,
-        name: 'Vicious Void Creeper',
-        spellId: 1234821,
-        faction: 'HORDE',
-        achievementId: null,
-        achievementName: null,
-        creatureDisplayId: 129221,
-        image: render(129221),
+        achievementId: 62930,
+        name: 'Gladiator: Midnight Season 2',
+        reward: 'Seasonal Character Title: Gladiator',
+        title: 'Gladiator',
+        mount: {
+          id: 2821,
+          name: 'Venomous Gladiator’s Goredrake',
+          creatureDisplayId: 139090,
+          image: 'https://render.worldofwarcraft.com/us/npcs/zoom/creature-display-139090.jpg',
+        },
+        item: { id: 275302, name: 'Venomous Gladiator’s Goredrake' },
+      },
+      {
+        achievementId: 62911,
+        name: 'Rival II: Midnight Season 2',
+        reward: 'Weapon Illusion: Venomous',
+        title: null,
+        mount: null,
+        item: { id: 275062, name: 'Illusion: Venomcoil' },
       },
     ],
-    sets: [
-      {
-        transmogSetId: 4124,
-        name: 'Astral Gladiator’s Plate Armor',
-        elite: true,
-        classes: [{ id: 1, name: 'Warrior' }],
-        pieces: [
-          {
-            slot: 'HEAD',
-            appearanceId: 112345,
-            displayId: 681234,
-            icon: 'https://render.worldofwarcraft.com/us/icons/56/6987654.jpg',
-            itemIds: [230613, 230632],
-          },
-          {
-            slot: 'SHOULDER',
-            appearanceId: 112346,
-            displayId: 681235,
-            icon: 'https://render.worldofwarcraft.com/us/icons/56/6987655.jpg',
-            itemIds: [230614],
-          },
-        ],
-      },
-    ],
-    provisional: false,
+    provisional: true,
   },
   seasons: [
-    {
-      seasonId: 42,
-      name: 'Midnight Season 2',
-      expansion: 'Midnight',
-      expansionSeason: 2,
-      prefix: 'Venomous',
-    },
-    {
-      seasonId: 40,
-      name: 'The War Within Season 3',
-      expansion: 'The War Within',
-      expansionSeason: 3,
-      prefix: 'Astral',
-    },
+    { seasonId: 42, label: 'Midnight Season 2', expansion: 'Midnight' },
+    { seasonId: 41, label: 'Midnight Season 1', expansion: 'Midnight' },
+    { seasonId: 1, label: null, expansion: null },
   ],
 };
 
@@ -117,15 +76,16 @@ export class PvpSeasonRewardsController {
   /** `GET /pvp/season-rewards?season=42&includeSeasons=true` */
   @Get('season-rewards')
   @ApiOperation({
-    summary: 'What a PvP season awarded: the Gladiator and Vicious mounts and the class sets',
+    summary: 'What a PvP season awarded: its titles and mounts, by achievement',
     description:
-      'One season’s rewards beyond its titles and cutoffs (those are on `GET /pvp/seasons`), ' +
-      'the same in every region, from The Burning Crusade Season 1 on. Without `season`, ' +
-      'the newest season. `includeSeasons=true` adds every season with rewards, newest ' +
-      'first, for a season picker: request it once, then ask for a season at a time. ' +
-      'Each set lists its `pieces` in paper-doll order: the slot, an icon, and the `displayId` a ' +
-      '3D model viewer takes for that slot. `provisional` is true while the running season’s rewards may still change. ' +
-      'Cached for an hour.',
+      'One season’s achievements that award something — a title, a mount (with its model id ' +
+      'and render), or another item — as Blizzard describes them, the same in every region, ' +
+      'from The Burning Crusade Season 1 on (seasons before 27 from Rankwarden’s own data, ' +
+      'with no label yet). The rating each title took is on `GET /pvp/seasons`. Without ' +
+      '`season`, the newest season. `includeSeasons=true` adds every season with rewards, ' +
+      'newest first, for a season picker: request it once, then ask for a season at a time. ' +
+      '`provisional` is true for the running season, which Rankwarden re-reads until it ' +
+      'ends. Cached for an hour.',
   })
   @ApiZodQuery(pvpSeasonRewardsQuerySchema)
   @ApiOkResponse({ description: 'The season’s rewards.', schema: { example: EXAMPLE } })

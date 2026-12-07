@@ -53,6 +53,20 @@ async function seed(): Promise<void> {
       failedBrackets: [],
       rewards: rewards(3154),
     },
+    // A season Blizzard does not serve, kept by Rankwarden for its rewards alone.
+    {
+      region: 'eu',
+      seasonId: 7,
+      startsAt: null,
+      endsAt: null,
+      archivedAt: new Date(),
+      brackets: 0,
+      entries: 0,
+      failedBrackets: [],
+      unarchivable: true,
+      achievementsSource: 'static',
+      achievements: [{ achievementId: 3336, name: 'Deadly Gladiator', title: 'Deadly Gladiator' }],
+    },
   ]);
   await db.collection('season_state').insertMany([
     {
@@ -127,6 +141,7 @@ describe('PvpSeasonsService', () => {
   });
 
   it('lists a region newest first, and nothing for a region without seasons', async () => {
+    // Not season 7: it is unarchivable, with no ladder.
     expect((await seasons.seasons('eu')).map((s) => s.seasonId)).toEqual([42, 41]);
     expect(await seasons.seasons('kr')).toEqual([]);
   });

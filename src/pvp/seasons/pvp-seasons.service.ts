@@ -27,6 +27,9 @@ const seasonCacheKey = (region: Region, seasonId: number) =>
   `pvp:season:${seasonKeyOf(region, seasonId)}`;
 
 /** Only what a season needs: never the archive's progress fields. */
+/** Finished seasons that have a ladder: not the ones Rankwarden marks `unarchivable`. */
+const ARCHIVED_WITH_LADDERS = { unarchivable: { $ne: true } } as const;
+
 const SEASON_PROJECTION = {
   _id: 0,
   region: 1,
@@ -48,8 +51,8 @@ const SEASON_PROJECTION = {
  * together, in one transaction with one TTL (`PVP_SEASONS_CACHE_TTL_SECONDS`,
  * an hour), so they expire together.
  *
- * On a miss both collections are read whole — about 60 documents — and the
- * cache refilled: one load answers every season of every region for the next
+ * On a miss both collections are read whole — about 60 documents, less the
+ * `unarchivable` seasons (before 27), which have no ladder — and the cache refilled: one load answers every season of every region for the next
  * hour. The index tells a miss from a season that does not exist, so asking
  * for an unknown season costs a Redis read, not a Mongo one.
  */
@@ -134,7 +137,9 @@ export class PvpSeasonsService {
     const [archived, live] = await Promise.all([
       this.mongo
         .collection<ArchiveSeasonDocument>(Collections.ArchiveSeasons)
-        .find({}, { projection: SEASON_PROJECTION })
+        // A season Blizzard does not serve (every one before 27) has no ladder, dates or
+        // cutoffs: Rankwarden keeps it only for its rewards (`/pvp/season-rewards`).
+        .find(ARCHIVED_WITH_LADDERS, { projection: SEASON_PROJECTION })
         .toArray(),
       this.mongo
         .collection<SeasonStateDocument>(Collections.SeasonState)

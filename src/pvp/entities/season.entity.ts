@@ -1,4 +1,5 @@
 import type { Region } from '../../blizzard/blizzard.constants.js';
+import type { StoredSeasonAchievement } from '../../seasons/season-rewards.js';
 
 /**
  * One title Blizzard awarded for a season, and the rating it took.
@@ -31,6 +32,8 @@ export interface SeasonStateDocument {
   /** The live season's cutoffs, which move until it ends. */
   rewards?: SeasonReward[];
   rewardsFetchedAt?: Date;
+  /** The titles and mounts its achievements award, read with `rewards`; the same in every region. */
+  achievements?: StoredSeasonAchievement[];
 }
 
 /** A document in Rankwarden's `archive_seasons`: a finished season of one region. */
@@ -44,5 +47,12 @@ export interface ArchiveSeasonDocument {
   /** The cutoffs the titles were finally awarded at. */
   rewards?: SeasonReward[];
   rewardsFetchedAt?: Date;
+  /**
+   * The titles and mounts its achievements award; the same in every region.
+   * Seasons before 27 have a document for this alone (`unarchivable`, no dates).
+   */
+  achievements?: StoredSeasonAchievement[];
+  /** `live`: read from Blizzard. `static`: a season Blizzard does not serve, from Rankwarden's data. */
+  achievementsSource?: 'live' | 'static';
   unarchivable?: boolean;
 }

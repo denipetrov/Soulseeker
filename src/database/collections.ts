@@ -41,10 +41,6 @@ export const Collections = {
   // Hidden players and guilds (Rankwarden's `POST /hidden`): the list itself.
   HiddenEntries: 'hidden_entries',
 
-  // Season rewards: what each season awarded beyond titles and cutoffs, the same in every region.
-  PvpSeasonRewards: 'pvp_season_rewards',
-  MplusSeasonRewards: 'mplus_season_rewards',
-
   // News: the latest Blizzard posts from the forums' Blue Tracker, previews only.
   ForumPosts: 'forum_posts',
 } as const;
@@ -67,10 +63,6 @@ export const Indexes = {
   ForumPostId: 'forum_post_id',
   /** `{ categoryId: 1, id: -1 }` on `forum_posts`: one forum category, newest first. */
   ForumPostCategory: 'forum_post_category',
-  /** `{ seasonId: 1 }`, unique, on `pvp_season_rewards`. */
-  PvpSeasonRewardsSeason: 'pvp_season_rewards_season',
-  /** `{ slug: 1 }`, unique, on `mplus_season_rewards`. */
-  MplusSeasonRewardsSlug: 'mplus_season_rewards_slug',
 } as const;
 
 /**
