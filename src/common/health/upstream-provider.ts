@@ -13,6 +13,7 @@ export const UpstreamProvider = {
   Rankwarden: 'rankwarden',
   /** Blizzard's forums, for a news post's full text. */
   Forum: 'forum',
+  Twitch: 'twitch',
 } as const;
 export type UpstreamProvider = (typeof UpstreamProvider)[keyof typeof UpstreamProvider];
 
@@ -28,6 +29,8 @@ export function healthSecrets(config: ConfigService<Env, true>): string[] {
     config.get('BLIZZARD_CLIENT_SECRET', { infer: true }),
     config.get('BLIZZARD_CLIENT_ID', { infer: true }),
     config.get('RAIDER_IO_API_KEY', { infer: true }),
+    config.get('TWITCH_CLIENT_SECRET', { infer: true }),
+    config.get('TWITCH_CLIENT_ID', { infer: true }),
     config.get('TURNSTILE_SECRET', { infer: true }),
     config.get('ADMIN_API_KEY', { infer: true }),
     ...config.get('OIDC_COOKIE_KEYS', { infer: true }),

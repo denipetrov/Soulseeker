@@ -169,6 +169,12 @@ Blizzard's id (`classId`, `specId`, `raceId`, `heroTalentId`), the same on PvP a
 | `GET /news/forum-posts?page=1&pageSize=20&categoryId=171` | Blizzard's latest forum posts (Blue Tracker), previews, newest first, paged |
 | `GET /news/forum-post?id=31190437` | One of those posts in full (HTML and Markdown), from the forum, cached for an hour |
 
+**Twitch**
+
+| Route | Purpose |
+| --- | --- |
+| `GET /twitch/streams?locale=de_DE&featured=login1,login2` | The 10 live World of Warcraft streams with the most viewers in the site's language, English filling the rest; live featured streamers first |
+
 **Hidden players and guilds**
 
 | Route | Purpose |
@@ -241,6 +247,7 @@ src/
   pve/                        PvE endpoints; shared/ holds the season resolver and guild join
   localization/               /i18n/names: translated game names from Blizzard
   news/                       /news/*: Blue Tracker posts (forum_posts) and the forum client
+  twitch/                     /twitch/streams: the live streams widget, Twitch Helix client
   hidden/                     POST /admin/hidden, and the hidden list every reader checks
   health/  docs/              health endpoints; Swagger
 test/                         integration suite and its harness (test/support/)

@@ -13,6 +13,7 @@ import { PveModule } from './pve/pve.module.js';
 import { PvpModule } from './pvp/pvp.module.js';
 import { RedisModule } from './redis/redis.module.js';
 import { SearchModule } from './search/search.module.js';
+import { TwitchModule } from './twitch/twitch.module.js';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { SearchModule } from './search/search.module.js';
     PveModule,
     LocalizationModule,
     NewsModule,
+    TwitchModule,
     HealthModule,
   ],
 })

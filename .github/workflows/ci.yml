@@ -98,6 +98,8 @@ jobs:
           BLIZZARD_CLIENT_ID: placeholder
           BLIZZARD_CLIENT_SECRET: placeholder
           RAIDER_IO_API_KEY: placeholder
+          TWITCH_CLIENT_ID: placeholder
+          TWITCH_CLIENT_SECRET: placeholder
           MONGODB_URI: mongodb://placeholder:27017
           REDIS_URL: redis://placeholder:6379
           OIDC_JWKS: '{"keys":[{"kty":"EC","kid":"placeholder","d":"placeholder"}]}'

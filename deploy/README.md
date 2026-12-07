@@ -50,6 +50,7 @@ idempotent:
 | --- | --- | --- |
 | `redis-auth` | `password` | generated once, then kept |
 | `soulseeker-app` | `BLIZZARD_CLIENT_ID`, `BLIZZARD_CLIENT_SECRET`, `RAIDER_IO_API_KEY` | environment |
+| | `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET` | environment (Soulseeker's app at dev.twitch.tv) |
 | | `MONGODB_URI` | built from Rankwarden's `backend-password` (read-only user) |
 | | `REDIS_URL` | built from `redis-auth` |
 | | `OIDC_JWKS`, `OIDC_COOKIE_KEYS` | generated once, then kept |
@@ -66,6 +67,7 @@ rotate the key without that, see `scripts/generate-oidc-keys.mjs`.
 git tag v0.1.0 && git push origin v0.1.0     # release.yml publishes the image
 # then run the Deploy workflow with image_tag=v0.1.0, or by hand:
 BLIZZARD_CLIENT_ID=… BLIZZARD_CLIENT_SECRET=… RAIDER_IO_API_KEY=… \
+  TWITCH_CLIENT_ID=… TWITCH_CLIENT_SECRET=… \
   bash deploy/scripts/create-secrets.sh
 bash deploy/scripts/deploy.sh v0.1.0
 ```
@@ -88,7 +90,7 @@ cluster, and override what is DigitalOcean- or Gateway-specific:
 ```bash
 npm run docker:build                                   # soulseeker:local
 kind load docker-image soulseeker:local --name <cluster>
-BLIZZARD_CLIENT_ID=… BLIZZARD_CLIENT_SECRET=… RAIDER_IO_API_KEY=…   bash deploy/scripts/create-secrets.sh
+BLIZZARD_CLIENT_ID=… BLIZZARD_CLIENT_SECRET=… RAIDER_IO_API_KEY=… TWITCH_CLIENT_ID=… TWITCH_CLIENT_SECRET=…   bash deploy/scripts/create-secrets.sh
 REDIS_HELM_ARGS="--set storage.className=standard" SOULSEEKER_HELM_ARGS="--set image.repository=soulseeker --set imagePullSecrets=null --set httpRoute.enabled=false"   bash deploy/scripts/deploy.sh local
 ```
 

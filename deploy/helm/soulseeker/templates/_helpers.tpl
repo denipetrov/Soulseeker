@@ -41,7 +41,7 @@ mistake should fail the deploy, not ship.
 {{- range $key, $value := .Values.envOverrides -}}
 {{- $_ := set $env $key (toString $value) -}}
 {{- end -}}
-{{- range $secret := list "BLIZZARD_CLIENT_ID" "BLIZZARD_CLIENT_SECRET" "RAIDER_IO_API_KEY" "MONGODB_URI" "REDIS_URL" "OIDC_JWKS" "OIDC_COOKIE_KEYS" "TURNSTILE_SECRET" -}}
+{{- range $secret := list "BLIZZARD_CLIENT_ID" "BLIZZARD_CLIENT_SECRET" "RAIDER_IO_API_KEY" "TWITCH_CLIENT_ID" "TWITCH_CLIENT_SECRET" "MONGODB_URI" "REDIS_URL" "OIDC_JWKS" "OIDC_COOKIE_KEYS" "TURNSTILE_SECRET" -}}
 {{- if hasKey $env $secret -}}
 {{- fail (printf "%s must not be set in %s or envOverrides: it belongs in the Secret" $secret $.Values.envFile) -}}
 {{- end -}}

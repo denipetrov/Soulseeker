@@ -8,12 +8,14 @@ const REQUIRED = {
   BLIZZARD_CLIENT_ID: 'id',
   BLIZZARD_CLIENT_SECRET: 'secret',
   RAIDER_IO_API_KEY: 'key',
+  TWITCH_CLIENT_ID: 'twitch-id',
+  TWITCH_CLIENT_SECRET: 'twitch-secret',
 };
 
 const PRODUCTION_KEYS = JSON.stringify({ keys: [{ kty: 'EC', kid: 'k1', d: 'private' }] });
 
 describe('validateEnv', () => {
-  it('fills every default from the four required variables', () => {
+  it('fills every default from the six required variables', () => {
     const env = validateEnv(REQUIRED);
 
     expect(env.PORT).toBe(3001);
@@ -21,11 +23,12 @@ describe('validateEnv', () => {
     expect(env.BLIZZARD_REGIONS).toEqual(['us', 'eu', 'kr', 'tw']);
     expect(env.OIDC_JWKS).toBeNull();
     expect(env.CORS_ORIGINS).toEqual(['http://localhost:5173']);
+    expect(env.TWITCH_GAME_ID).toBe('18122');
   });
 
   it('names every missing required variable at once', () => {
     expect(() => validateEnv({})).toThrow(
-      /MONGODB_URI[\s\S]*BLIZZARD_CLIENT_ID[\s\S]*BLIZZARD_CLIENT_SECRET[\s\S]*RAIDER_IO_API_KEY/,
+      /MONGODB_URI[\s\S]*BLIZZARD_CLIENT_ID[\s\S]*BLIZZARD_CLIENT_SECRET[\s\S]*RAIDER_IO_API_KEY[\s\S]*TWITCH_CLIENT_ID[\s\S]*TWITCH_CLIENT_SECRET/,
     );
   });
 

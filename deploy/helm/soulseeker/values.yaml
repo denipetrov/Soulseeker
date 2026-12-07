@@ -37,7 +37,7 @@ envOverrides: {}
 
 secrets:
   # BLIZZARD_CLIENT_ID, BLIZZARD_CLIENT_SECRET, RAIDER_IO_API_KEY — Soulseeker's
-  # own, never Rankwarden's — MONGODB_URI for `rankwarden_backend` (read-only),
+  # own, never Rankwarden's — TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET, MONGODB_URI for `rankwarden_backend` (read-only),
   # REDIS_URL with the Redis password, OIDC_JWKS, OIDC_COOKIE_KEYS, and
   # TURNSTILE_SECRET when Turnstile is on. Created by create-secrets.sh.
   app: soulseeker-app

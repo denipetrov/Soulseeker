@@ -81,6 +81,7 @@ export class HealthController {
       raiderio: upstream(UpstreamProvider.RaiderIo),
       rankwarden: upstream(UpstreamProvider.Rankwarden),
       forum: upstream(UpstreamProvider.Forum),
+      twitch: upstream(UpstreamProvider.Twitch),
     } satisfies Record<UpstreamProvider, { status: DependencyStatus }>;
 
     const overall = worstOf([

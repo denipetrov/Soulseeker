@@ -101,6 +101,7 @@ Same as Rankwarden, on purpose: Node 24 (engines ≥ 22), TypeScript 6 strict ES
 | `PveModule` | every `/pve/*` route; `MplusSeasonResolver`, `GuildRefs`, `MplusSeasonsService`, `MplusRunsService` |
 | `CharactersModule` | read-side entities (`src/characters/entities/`) and the shared identity DTO |
 | `NewsModule` | `/news/*`; `ForumApi` (Blizzard's forums, one post at a time), `NewsService` |
+| `TwitchModule` | `/twitch/streams`; `TwitchApi` (Helix, app token in Redis), `TwitchStreamsService` |
 | `HealthModule` | `/health`, `/health/ready` |
 
 `configureApp()` (`src/configure-app.ts`) is shared by `main.ts` and the test harness.
@@ -1454,8 +1455,8 @@ JSON. Rankwarden's news job reads the tracker feed every few hours into `forum_p
 
 - **`GET /news/forum-posts?page=&pageSize=&categoryId=`**: the previews from `forum_posts`,
   newest first by `id` (the forum assigns ids in posting order). `pageSize` defaults to
-  20, at most 100. `categoryId` narrows to one forum category (171 is the hotfix notes,
-  for example). Hints `forum_post_id` without a category and `forum_post_category` with
+  20, at most 100. `categoryId` narrows to one forum category, i.e. the sub-forum the post
+  was made in (171 is General Discussion, where the retail hotfix notes are posted). Hints `forum_post_id` without a category and `forum_post_category` with
   one. A page and the total are cached for `FORUM_POSTS_CACHE_TTL_SECONDS` (300).
   - Each post: `id`, `topicId`, `topicTitle`, `topicSlug`, `url` (made absolute with
     `FORUM_BASE_URL`), `postsCount`, `author`, `categoryId`, `postType`, `createdAt`.
@@ -1479,6 +1480,48 @@ JSON. Rankwarden's news job reads the tracker feed every few hours into `forum_p
   - A forum 404 or 403, or a post marked deleted or hidden, is a 404 and is not cached. Any
     other failure is a 502.
 - **Tests:** `test/news.spec.ts` (a fake forum at `/forum/…`), `src/news/news.mapper.spec.ts`.
+
+### Twitch streams
+
+`GET /twitch/streams?locale=&featured=` (`src/twitch/`) feeds the front end's Twitch widget:
+the 10 live World of Warcraft streams with the most viewers right now.
+
+- **Order.** First the `featured` streamers who are live, by viewers, whatever their
+  language or game. Then World of Warcraft streams in the site's language. Then, if there
+  are fewer than 10, English ones. A streamer appears once. `source` on each stream is
+  `featured`, `language` or `fallback`, and `rank` is 1–10.
+- **`locale`** is the site's (Blizzard's `LOCALES`, any case, `-` or `_`; default `en_US`),
+  parsed by the same `localeSchema` as `/i18n/names`. `TWITCH_LANGUAGE_OF`
+  (`twitch.languages.ts`) maps it to Twitch's ISO 639-1 language. Twitch has no country
+  variants: `pt_BR`/`pt_PT` → `pt`, `es_ES`/`es_MX` → `es`, `zh_CN`/`zh_TW` → `zh`,
+  `en_GB` → `en`.
+- **`featured`**: comma-separated Twitch logins, at most 10, lowercased, deduplicated and
+  sorted (sorted so the cache key is stable). Offline ones are left out: Helix `streams`
+  lists only live channels.
+- **"Views"** means viewers right now (`viewer_count`). Twitch removed channel view totals
+  from its API in 2022.
+- **No retail/Forever filter.** Twitch has one World of Warcraft category (`TWITCH_GAME_ID`
+  18122) for retail, Classic and Forever alike; streamers' own tags (`wowforever`,
+  `classicwow`) are the only hint, and they are free text. Checked 2026-12-07.
+- **Twitch.** `TwitchApi` uses Soulseeker's application (`TWITCH_CLIENT_ID`,
+  `TWITCH_CLIENT_SECRET`, both required; in the `soulseeker-app` Secret) with the client
+  credentials grant. The app token (about two months) is in Redis under `twitch:app-token`
+  until an hour before it expires, shared by every replica. A 401 drops it and retries once
+  with a new one. Helix allows 800 requests a minute per app.
+- **Calls and cache.** One Helix `streams` request per language (20 streams, so the list
+  still fills when featured streamers drop out of it), one for the featured logins, and one
+  `users` request for the profile pictures not yet cached. Stream lists are cached for
+  `TWITCH_STREAMS_CACHE_TTL_SECONDS` (120) across replicas, and the English list serves
+  both English visitors and every fill. Pictures are cached per streamer for
+  `TWITCH_USERS_CACHE_TTL_SECONDS` (a day).
+- **Each stream**: `rank`, `source`, `userId`, `login`, `displayName`, `title`,
+  `viewerCount`, `startedAt`, `language`, `gameName`, `thumbnailUrl` (the live preview,
+  440×248), `profileImageUrl`, `url`, `tags`, `isMature`.
+- **Failures.** Any Twitch failure is a 502. Health reports the `twitch` upstream.
+- **Live check, 2026-12-07:** `de` had 100+ streams. `ko` had 5, filled with 5 English.
+  The first answer took ~1.2 s; a cached one ~8 ms.
+- **Tests:** `test/twitch.spec.ts` (a fake Twitch at `/twitch/…`: token, streams, users,
+  401 refresh, fill, featured), `src/twitch/twitch.languages.spec.ts`.
 
 ### Hidden players and guilds
 
@@ -1640,8 +1683,8 @@ make scraping harder.
 ## 10. Health and logging
 
 - `/health` is liveness and touches nothing. `/health/ready` pings MongoDB and Redis
-  (both hard dependencies, 503 if either is down). Blizzard, Raider.io, Rankwarden and
-  the forum are observed from real traffic: a `down` upstream degrades the status to `degraded`
+  (both hard dependencies, 503 if either is down). Blizzard, Raider.io, Rankwarden,
+  the forum and Twitch are observed from real traffic: a `down` upstream degrades the status to `degraded`
   but keeps 200.
 - The readiness body includes the budget usage. The public HTTPRoute redirects
   `/health/ready` to `/health`, so that detail stays inside the cluster.
@@ -1762,6 +1805,7 @@ Each endpoint has one integration file:
 | `/pve/tier-list` | `test/pve-tier-list.spec.ts` |
 | `/pve/mplus-cutoffs` | `test/pve-mplus-cutoffs.spec.ts` |
 | `/news/forum-posts`, `/news/forum-post` | `test/news.spec.ts` |
+| `/twitch/streams` | `test/twitch.spec.ts` |
 
 ### 13.4 Live smoke test
 

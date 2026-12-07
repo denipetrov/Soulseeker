@@ -23,8 +23,8 @@ export const forumPostsQuerySchema = z
       .optional()
       .meta({
         description:
-          'One forum category only, by its forum id, as `categoryId` on each post (e.g. the ' +
-          'hotfix notes). Every category without it.',
+          'One forum category (sub-forum) only, by its forum id, as `categoryId` on each ' +
+          'post (e.g. 171, General Discussion). Every category without it.',
         example: 171,
       }),
   })

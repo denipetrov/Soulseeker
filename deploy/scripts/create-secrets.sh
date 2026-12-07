@@ -10,6 +10,8 @@
 #   BLIZZARD_CLIENT_ID  BLIZZARD_CLIENT_SECRET  RAIDER_IO_API_KEY
 #     Soulseeker's own — a separate Blizzard client and Raider.io key from
 #     Rankwarden's, so the two never share a request budget.
+#   TWITCH_CLIENT_ID  TWITCH_CLIENT_SECRET
+#     Soulseeker's application at dev.twitch.tv, for the live streams widget.
 # Optional:
 #   GHCR_USERNAME  GHCR_TOKEN     pull secret for the image registry
 #   TURNSTILE_SECRET              when TURNSTILE_ENABLED=true
@@ -31,7 +33,7 @@ RANKWARDEN_NAMESPACE="${RANKWARDEN_NAMESPACE:-rankwarden}"
 REDIS_RELEASE="${REDIS_RELEASE:-redis}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
-for name in BLIZZARD_CLIENT_ID BLIZZARD_CLIENT_SECRET RAIDER_IO_API_KEY; do
+for name in BLIZZARD_CLIENT_ID BLIZZARD_CLIENT_SECRET RAIDER_IO_API_KEY TWITCH_CLIENT_ID TWITCH_CLIENT_SECRET; do
   if [ -z "${!name:-}" ]; then
     echo "error: ${name} is not set" >&2
     exit 1
@@ -109,6 +111,8 @@ apply_secret soulseeker-app Opaque \
   BLIZZARD_CLIENT_ID "$BLIZZARD_CLIENT_ID" \
   BLIZZARD_CLIENT_SECRET "$BLIZZARD_CLIENT_SECRET" \
   RAIDER_IO_API_KEY "$RAIDER_IO_API_KEY" \
+  TWITCH_CLIENT_ID "$TWITCH_CLIENT_ID" \
+  TWITCH_CLIENT_SECRET "$TWITCH_CLIENT_SECRET" \
   MONGODB_URI "$MONGODB_URI" \
   REDIS_URL "redis://:${REDIS_PASSWORD}@${REDIS_RELEASE}.${NAMESPACE}.svc.cluster.local:6379" \
   OIDC_JWKS "$OIDC_JWKS" \

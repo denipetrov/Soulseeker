@@ -325,6 +325,20 @@ export const envSchema = z.object({
   FORUM_REQUEST_TIMEOUT_MS: positiveInt(10_000),
   FORUM_RETRY_LIMIT: nonNegativeInt(1),
 
+  /**
+   * Twitch (Helix), for the live World of Warcraft streams widget. Soulseeker's
+   * own application at dev.twitch.tv: an app access token from the client
+   * credentials grant, kept in Redis until shortly before it expires.
+   */
+  TWITCH_CLIENT_ID: z.string().min(1),
+  TWITCH_CLIENT_SECRET: z.string().min(1),
+  TWITCH_API_BASE_URL: baseUrl('https://api.twitch.tv/helix'),
+  TWITCH_AUTH_URL: baseUrl('https://id.twitch.tv/oauth2/token'),
+  /** Twitch's category id for World of Warcraft: retail, Classic and Forever alike. */
+  TWITCH_GAME_ID: z.string().regex(/^\d+$/).default('18122'),
+  TWITCH_REQUEST_TIMEOUT_MS: positiveInt(10_000),
+  TWITCH_RETRY_LIMIT: nonNegativeInt(1),
+
   // Rankwarden's sync endpoints, cluster-internal.
   RANKWARDEN_BASE_URL: baseUrl('http://localhost:3000'),
   RANKWARDEN_TIMEOUT_MS: positiveInt(10_000),
@@ -441,6 +455,10 @@ export const envSchema = z.object({
   FORUM_POSTS_CACHE_TTL_SECONDS: positiveInt(300),
   /** How long one forum post's full text is reused. Blizzard edits posts, hotfix notes most. */
   FORUM_POST_CACHE_TTL_SECONDS: positiveInt(3_600),
+  /** How long one language's live streams, and one featured list's, are reused. */
+  TWITCH_STREAMS_CACHE_TTL_SECONDS: positiveInt(120),
+  /** How long a streamer's profile picture is reused. */
+  TWITCH_USERS_CACHE_TTL_SECONDS: positiveInt(86_400),
   /** How long one season and region's cutoff analysis from Raider.io is reused. */
   MPLUS_CUTOFFS_CACHE_TTL_SECONDS: positiveInt(3_600),
   /** A boss kill is history: it does not change once it happened. */

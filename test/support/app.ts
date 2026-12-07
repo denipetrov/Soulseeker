@@ -79,6 +79,8 @@ export async function bootTestApp(
     RAIDERIO_API_BASE_URL: `${fakeUrl}/raiderio`,
     RANKWARDEN_BASE_URL: `${fakeUrl}/rankwarden`,
     FORUM_BASE_URL: `${fakeUrl}/forum`,
+    TWITCH_API_BASE_URL: `${fakeUrl}/twitch/helix`,
+    TWITCH_AUTH_URL: `${fakeUrl}/twitch/oauth2/token`,
     TURNSTILE_VERIFY_URL: `${fakeUrl}/turnstile`,
     CORS_ORIGINS: TEST_ORIGIN,
     ...options.env,
