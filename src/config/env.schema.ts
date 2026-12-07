@@ -461,6 +461,11 @@ export const envSchema = z.object({
   TWITCH_USERS_CACHE_TTL_SECONDS: positiveInt(86_400),
   /** How long one season and region's cutoff analysis from Raider.io is reused. */
   MPLUS_CUTOFFS_CACHE_TTL_SECONDS: positiveInt(3_600),
+  /**
+   * How long the PvP and Mythic+ season rewards (each list of seasons, and one
+   * season's rewards) are reused. Rankwarden changes them only at a season's start and end.
+   */
+  SEASON_REWARDS_CACHE_TTL_SECONDS: positiveInt(3_600),
   /** A boss kill is history: it does not change once it happened. */
   GUILD_BOSS_KILL_CACHE_TTL_SECONDS: positiveInt(86_400),
   /** How long an expired guild part is kept past its TTL, to be served stale. */

@@ -14,6 +14,8 @@ import { LeaderboardController } from './leaderboard/leaderboard.controller.js';
 import { LeaderboardService } from './leaderboard/leaderboard.service.js';
 import { RepresentationController } from './representation/representation.controller.js';
 import { RepresentationService } from './representation/representation.service.js';
+import { PvpSeasonRewardsController } from './season-rewards/pvp-season-rewards.controller.js';
+import { PvpSeasonRewardsService } from './season-rewards/pvp-season-rewards.service.js';
 import { PvpSeasonsController } from './seasons/pvp-seasons.controller.js';
 import { PvpSeasonsService } from './seasons/pvp-seasons.service.js';
 import { TierListController } from './tier-list/tier-list.controller.js';
@@ -21,8 +23,8 @@ import { TierListService } from './tier-list/tier-list.service.js';
 
 /**
  * The PvP leaderboards, the seasons and title cutoffs they show, spec
- * representation, title cutoffs with who reaches them, spec tier lists, and character pages
- * from Blizzard.
+ * representation, title cutoffs with who reaches them, spec tier lists, each season's
+ * rewards (mounts and class sets), and character pages from Blizzard.
  */
 @Module({
   imports: [BlizzardModule, RankwardenModule],
@@ -34,6 +36,7 @@ import { TierListService } from './tier-list/tier-list.service.js';
     TierListController,
     HeroTalentsController,
     PvpSeasonsController,
+    PvpSeasonRewardsController,
   ],
   providers: [
     PvpSeasonsService,
@@ -45,6 +48,7 @@ import { TierListService } from './tier-list/tier-list.service.js';
     CutoffsService,
     TierListService,
     HeroTalentsService,
+    PvpSeasonRewardsService,
   ],
   exports: [PvpSeasonsService],
 })

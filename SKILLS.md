@@ -97,8 +97,8 @@ Same as Rankwarden, on purpose: Node 24 (engines ≥ 22), TypeScript 6 strict ES
 | `RankwardenModule` | `RankwardenSyncClient` |
 | `SeasonsModule` | `CurrentSeasons` (PvP and M+ current season per region, 60 s in memory), `PveCatalogue` (raids and M+ seasons, in Redis) |
 | `SearchModule` | `/search/suggestions` |
-| `PvpModule` | every `/pvp/*` route; `PvpSeasonsService`, `BoardEnricher` |
-| `PveModule` | every `/pve/*` route; `MplusSeasonResolver`, `GuildRefs`, `MplusSeasonsService`, `MplusRunsService` |
+| `PvpModule` | every `/pvp/*` route; `PvpSeasonsService`, `BoardEnricher`, `PvpSeasonRewardsService` |
+| `PveModule` | every `/pve/*` route; `MplusSeasonResolver`, `GuildRefs`, `MplusSeasonsService`, `MplusRunsService`, `MplusSeasonRewardsService` |
 | `CharactersModule` | read-side entities (`src/characters/entities/`) and the shared identity DTO |
 | `NewsModule` | `/news/*`; `ForumApi` (Blizzard's forums, one post at a time), `NewsService` |
 | `TwitchModule` | `/twitch/streams`; `TwitchApi` (Helix, app token in Redis), `TwitchStreamsService` |
@@ -1164,6 +1164,40 @@ Raider.io's `mythic-plus/cutoff-analysis/summary` (`RaiderIoMythicPlusApi.getCut
 - **Cache.** Per season and region for `MPLUS_CUTOFFS_CACHE_TTL_SECONDS` (1 h); Raider.io
   dates its snapshot by day. ~0.3–0.8 s uncached, ~10 ms cached.
 
+### Season rewards (PvP and Mythic+)
+
+`GET /pvp/season-rewards?season=&includeSeasons=` (`src/pvp/season-rewards/`) and
+`GET /pve/season-rewards?season=&includeSeasons=` (`src/pve/season-rewards/`) read
+Rankwarden's `pvp_season_rewards` and `mplus_season_rewards`: one document per season, the
+same in every region. Rankwarden fills them from a reviewed catalogue file and, for a season
+the file does not have yet, builds them at runtime from the game data. Shared pieces are in
+`src/seasons/season-rewards.ts`.
+
+- **Parameters.** `season`: `current` (default), the newest season with rewards, or a PvP
+  season id (`1` = TBC Season 1, `42` = Midnight Season 2) or a Mythic+ slug
+  (`season-mn-2`; the first is `season-bfa-4`). `includeSeasons`: `true` adds `seasons`,
+  every season with rewards, newest first, for a season picker; otherwise `seasons` is null.
+- **Answer.** `{ season, seasons }`. A PvP season has `prefix` ("Astral"), `gladiatorMount`,
+  `viciousMounts` (one per faction, Shadowlands on), and `sets` (one per class, or per armour
+  type in BfA and early Shadowlands, each with `elite`, `classes` and `itemIds`). A Mythic+
+  season has `rewards`, one per achievement in tier order (`explorer` … `myth`, then `title`
+  for the top 0.1% and `champion`), each with its `title`, `mount` or `item`. Mounts carry
+  `mountId`, `spellId`, `faction` and a render `image`. `provisional` is true for a runtime
+  build Rankwarden has not settled (`source: runtime`, no `settledAt`): the running season's
+  rewards may still change. The bookkeeping (`source`, `settledAt`, `endedSeenAt`,
+  `updatedAt`) is never sent; the mappers pick fields, so a new Rankwarden field stays out
+  until it is added here.
+- **Order.** PvP by `seasonId` descending. Mythic+ by the catalogue (`PveCatalogue`: newest
+  expansion, then the latest to open); a slug the catalogue does not list goes last.
+- **404** for a season with no rewards, checked against the cached list before any read
+  (`season-bfa-1`, `7`), and when nothing is stored. **400** for a malformed `season` (a
+  Legion slug such as `season-7.3.2` is not a slug) or an `includeSeasons` other than
+  `true`/`false`.
+- **Cache.** The list (`pvp:season-rewards:seasons`, `pve:season-rewards:seasons`) and each
+  season (`…:<seasonId>`, `…:<slug>`) apart, for `SEASON_REWARDS_CACHE_TTL_SECONDS` (1 h).
+  One PvP season is ~2–4 KB, the PvP list ~5 KB. Uses the `pvp_season_rewards_season` and
+  `mplus_season_rewards_slug` indexes by name.
+
 ### PvE Mythic+ compositions
 
 `GET /pve/mplus-compositions` (`src/pve/mplus-compositions/`) returns the 50 most played
@@ -1805,6 +1839,7 @@ Each endpoint has one integration file:
 | `/pve/tier-list` | `test/pve-tier-list.spec.ts` |
 | `/pve/mplus-cutoffs` | `test/pve-mplus-cutoffs.spec.ts` |
 | `/news/forum-posts`, `/news/forum-post` | `test/news.spec.ts` |
+| `/pvp/season-rewards`, `/pve/season-rewards` | `test/season-rewards.spec.ts` |
 | `/twitch/streams` | `test/twitch.spec.ts` |
 
 ### 13.4 Live smoke test
@@ -1867,6 +1902,8 @@ Raider.io quota); **S** marks a write to Rankwarden through its sync endpoint.
 | `/pve/spec-representation?region=world` | 200, `percent`s sum to ~100 |
 | `/pve/tier-list?region=world` | 200, `minScore` 2000, 40 specs |
 | `/pve/mplus-cutoffs?region=us` | 200 **U**, `populations` and `history` |
+| `/pvp/season-rewards?includeSeasons=true` | 200, season 42 with 13 `sets`, `seasons` 42 → 1 |
+| `/pve/season-rewards?includeSeasons=true` | 200, `season-mn-2`, `seasons` `season-mn-2` → `season-bfa-4` (14) |
 
 Send a second identical request to see the cache: the same body, much faster. A
 `forceRefresh=true` repeated within 5 minutes is ignored. **Never loop the U rows**: each
