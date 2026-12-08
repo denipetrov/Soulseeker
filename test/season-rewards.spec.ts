@@ -84,8 +84,10 @@ const ARCHIVE_SEASONS = [
     achievements: ARCHIVED_39,
     achievementsSource: 'live',
   }),
-  // Rewards not read yet: not listed.
+  // Rewards not read yet, and no mounts or gear: not listed.
   archiveSeason(40, 'us', { name: null }),
+  // Achievements not read yet, but its Vicious mounts are known: listed.
+  archiveSeason(38, 'us', { name: 'Player vs. Player (The War Within Season 1)' }),
   ...['us', 'eu'].map((region) =>
     archiveSeason(41, region, {
       name: 'Player vs. Player (Midnight Season 1)',
@@ -105,6 +107,76 @@ const seasonState = (region: string, seasonId: number, achievements?: object[]) 
   observedAt: new Date('2026-12-01'),
   ...(achievements ? { achievements } : {}),
 });
+
+/** Rankwarden's `mounts`: stored Horde first, answered Alliance first. */
+const vicious = (id: number, faction: 'ALLIANCE' | 'HORDE' | null, seasonId: number | null) => ({
+  id,
+  type: 'vicious',
+  name: `Vicious ${id}`,
+  faction,
+  creatureDisplayId: id * 10,
+  image: `https://render.example/${id}.jpg`,
+  seasonId,
+  source: 'live',
+  addedAt: new Date('2026-12-01'),
+});
+const MOUNTS = [
+  vicious(3003, 'HORDE', 42),
+  vicious(3002, 'ALLIANCE', 42),
+  vicious(2500, 'ALLIANCE', 38),
+  vicious(2501, 'HORDE', 38),
+  // Sold for a Vicious Saddle: no season's.
+  vicious(1000, null, null),
+];
+const answeredMount = (id: number, faction: string) => ({
+  id,
+  name: `Vicious ${id}`,
+  faction,
+  creatureDisplayId: id * 10,
+  image: `https://render.example/${id}.jpg`,
+});
+
+/** Rankwarden's `gear`, stored out of class order. */
+const gearItem = (
+  id: number,
+  type: string,
+  classes: { id: number; name: string }[],
+  seasonIds: number[],
+) => ({
+  id,
+  type,
+  name: `Item ${id}`,
+  classes,
+  seasonIds,
+  description: 'Midnight Season 2',
+  useText: `Use: Collect the appearances of item ${id}.`,
+  addedAt: new Date('2026-12-01'),
+});
+const DRUID = { id: 11, name: 'Druid' };
+const WARRIOR = { id: 1, name: 'Warrior' };
+const GEAR = [
+  gearItem(5011, 'gladiator-set', [DRUID], [42]),
+  gearItem(5001, 'gladiator-set', [WARRIOR], [42]),
+  gearItem(5111, 'elite-set', [DRUID], [42]),
+  gearItem(5200, 'gladiator-weapons', [], [42]),
+  // Earned in two seasons.
+  gearItem(5300, 'elite-weapons', [], [41, 42]),
+];
+const answeredGear = (id: number, classes: object[], seasonIds: number[]) => ({
+  itemId: id,
+  name: `Item ${id}`,
+  classes,
+  seasonIds,
+  description: 'Midnight Season 2',
+  useText: `Use: Collect the appearances of item ${id}.`,
+});
+const GEAR_42 = {
+  gladiatorSets: [answeredGear(5001, [WARRIOR], [42]), answeredGear(5011, [DRUID], [42])],
+  eliteSets: [answeredGear(5111, [DRUID], [42])],
+  gladiatorWeapons: [answeredGear(5200, [], [42])],
+  eliteWeapons: [answeredGear(5300, [], [41, 42])],
+};
+const NO_GEAR = { gladiatorSets: [], eliteSets: [], gladiatorWeapons: [], eliteWeapons: [] };
 
 const SEASON_STATE = [
   seasonState('us', 42, LIVE_42),
@@ -198,6 +270,10 @@ beforeAll(async () => {
   await db.collection('archive_seasons').insertMany(ARCHIVE_SEASONS.map((s) => ({ ...s })));
   await db.collection('season_state').insertMany(SEASON_STATE.map((s) => ({ ...s })));
   await db.collection('mplus_seasons').insertMany(MPLUS_SEASONS.map((s) => ({ ...s })));
+  await db.collection('mounts').createIndex({ seasonId: 1, faction: 1 }, { name: 'mount_season' });
+  await db.collection('mounts').insertMany(MOUNTS.map((m) => ({ ...m })));
+  await db.collection('gear').createIndex({ seasonIds: 1, type: 1 }, { name: 'gear_season' });
+  await db.collection('gear').insertMany(GEAR.map((g) => ({ ...g })));
 });
 
 afterAll(async () => {
@@ -222,13 +298,15 @@ describe('GET /pvp/season-rewards', () => {
         label: 'Midnight Season 2',
         expansion: 'Midnight',
         achievements: LIVE_42,
+        viciousMounts: [answeredMount(3002, 'ALLIANCE'), answeredMount(3003, 'HORDE')],
+        gear: GEAR_42,
         provisional: true,
       },
       seasons: null,
     });
   });
 
-  it('lists every season with achievements newest first, labelled where anything names it', async () => {
+  it('lists every season with any reward newest first, labelled where anything names it', async () => {
     const { status, body } = await get('/pvp/season-rewards?includeSeasons=true');
 
     expect(status).toBe(200);
@@ -237,6 +315,8 @@ describe('GET /pvp/season-rewards', () => {
       { seasonId: 41, label: 'Midnight Season 1', expansion: 'Midnight' },
       // From Blizzard's season name: the achievements carry no label.
       { seasonId: 39, label: 'The War Within Season 2', expansion: 'The War Within' },
+      // Mounts only, so far.
+      { seasonId: 38, label: 'The War Within Season 1', expansion: 'The War Within' },
       // Nothing names a legacy season.
       { seasonId: 1, label: null, expansion: null },
     ]);
@@ -251,6 +331,24 @@ describe('GET /pvp/season-rewards', () => {
       label: 'Midnight Season 1',
       expansion: 'Midnight',
       achievements: ARCHIVED_41,
+      viciousMounts: [],
+      // The arsenal earned in 41 and 42.
+      gear: { ...NO_GEAR, eliteWeapons: [answeredGear(5300, [], [41, 42])] },
+      provisional: false,
+    });
+  });
+
+  it('answers a season whose achievements are not read yet with its mounts', async () => {
+    const { status, body } = await get('/pvp/season-rewards?season=38');
+
+    expect(status).toBe(200);
+    expect(body.season).toEqual({
+      seasonId: 38,
+      label: 'The War Within Season 1',
+      expansion: 'The War Within',
+      achievements: [],
+      viciousMounts: [answeredMount(2500, 'ALLIANCE'), answeredMount(2501, 'HORDE')],
+      gear: NO_GEAR,
       provisional: false,
     });
   });
@@ -263,6 +361,8 @@ describe('GET /pvp/season-rewards', () => {
       label: null,
       expansion: null,
       achievements: LEGACY_1,
+      viciousMounts: [],
+      gear: NO_GEAR,
       provisional: false,
     });
   });
@@ -400,6 +500,8 @@ describe('with no rewards stored', () => {
     await db.collection('archive_seasons').updateMany({}, { $unset: { achievements: '' } });
     await db.collection('season_state').updateMany({}, { $unset: { achievements: '' } });
     await db.collection('mplus_seasons').updateMany({}, { $unset: { rewards: '' } });
+    await db.collection('mounts').deleteMany({});
+    await db.collection('gear').deleteMany({});
   });
 
   it.each([

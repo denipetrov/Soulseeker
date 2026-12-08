@@ -2,7 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import type { Env } from '../../config/env.schema.js';
-import { Collections } from '../../database/collections.js';
+import { Collections, Indexes } from '../../database/collections.js';
 import { MongoService } from '../../database/mongo.service.js';
 import { CacheService } from '../../redis/cache.service.js';
 import {
@@ -14,21 +14,32 @@ import {
 import type { ArchiveSeasonDocument, SeasonStateDocument } from '../entities/season.entity.js';
 import type { PvpSeasonRewardsQuery } from './dto/pvp-season-rewards-query.dto.js';
 import type {
+  GearDocument,
+  MountDocument,
+  PvpGearItem,
   PvpRewardSeason,
+  PvpSeasonGear,
   PvpSeasonRewards,
   PvpSeasonRewardsResponse,
+  PvpViciousMount,
 } from './pvp-season-rewards.types.js';
 
 /**
  * The season list's key in Redis, under the cache prefix; one season's is
- * `pvp:season-rewards:v3:<seasonId>`. `v3`: read from the seasons' own
- * `achievements`, not the retired `pvp_season_rewards`.
+ * `pvp:season-rewards:v4:<seasonId>`. `v4`: with the Vicious mounts and gear.
  */
-export const PVP_REWARD_SEASONS_CACHE_KEY = 'pvp:season-rewards:v3:seasons';
-const seasonKey = (seasonId: number) => `pvp:season-rewards:v3:${seasonId}`;
+export const PVP_REWARD_SEASONS_CACHE_KEY = 'pvp:season-rewards:v4:seasons';
+const seasonKey = (seasonId: number) => `pvp:season-rewards:v4:${seasonId}`;
 
-/** A season document with at least one achievement. */
-const HAS_ACHIEVEMENTS = { 'achievements.0': { $exists: true } } as const;
+/** Alliance first, then Horde, then a mount either side can use. */
+const FACTION_ORDER = { ALLIANCE: 0, HORDE: 1 } as const;
+
+const GEAR_LIST: Record<GearDocument['type'], keyof PvpSeasonGear> = {
+  'gladiator-set': 'gladiatorSets',
+  'elite-set': 'eliteSets',
+  'gladiator-weapons': 'gladiatorWeapons',
+  'elite-weapons': 'eliteWeapons',
+};
 
 /** The label, from the achievements' names first, then Blizzard's season name. */
 export function pvpRewardSeasonOf(
@@ -45,17 +56,64 @@ export function pvpRewardSeasonOf(
   };
 }
 
+/** The answer's fields only, Alliance first: anything Rankwarden adds later stays out. */
+export function viciousMountsOf(documents: readonly MountDocument[]): PvpViciousMount[] {
+  const rank = (mount: MountDocument) => (mount.faction ? FACTION_ORDER[mount.faction] : 2);
+
+  return [...documents]
+    .sort((a, b) => rank(a) - rank(b) || a.id - b.id)
+    .map((mount) => ({
+      id: mount.id,
+      name: mount.name,
+      faction: mount.faction ?? null,
+      creatureDisplayId: mount.creatureDisplayId ?? null,
+      image: mount.image ?? null,
+    }));
+}
+
+/** By kind, each list in class order (arsenals, with no class, by item id). */
+export function seasonGearOf(documents: readonly GearDocument[]): PvpSeasonGear {
+  const gear: PvpSeasonGear = {
+    gladiatorSets: [],
+    eliteSets: [],
+    gladiatorWeapons: [],
+    eliteWeapons: [],
+  };
+  const firstClass = (item: GearDocument) => item.classes?.[0]?.id ?? Number.MAX_SAFE_INTEGER;
+
+  for (const item of [...documents].sort((a, b) => firstClass(a) - firstClass(b) || a.id - b.id)) {
+    const list = GEAR_LIST[item.type];
+    if (!list) continue;
+    gear[list].push(gearItemOf(item));
+  }
+
+  return gear;
+}
+
+const gearItemOf = (item: GearDocument): PvpGearItem => ({
+  itemId: item.id,
+  name: item.name,
+  classes: (item.classes ?? []).map((cls) => ({ id: cls.id, name: cls.name })),
+  seasonIds: [...(item.seasonIds ?? [])],
+  description: item.description ?? null,
+  useText: item.useText ?? null,
+});
+
 /**
- * What each PvP season awarded — its titles and mounts, by achievement — from
- * the seasons Rankwarden already keeps: `archive_seasons` for finished seasons
- * (from The Burning Crusade's first; those before 27 from Rankwarden's own
- * data) and `season_state` for the live one. Both are per region, but a
- * season's achievements are the same in every region, so any region's do.
- * A finished season's archive wins over a live record of the same season.
+ * What each PvP season awarded, from what Rankwarden keeps:
  *
- * The season list and each season are cached apart, for
- * `SEASON_REWARDS_CACHE_TTL_SECONDS`, and a requested season is checked
- * against the list first, so an unknown id costs no read.
+ * - **Achievements** (titles and mounts as Blizzard describes them):
+ *   `achievements` on `archive_seasons` (finished seasons, from The Burning
+ *   Crusade's first; those before 27 from Rankwarden's own data) and
+ *   `season_state` (the live one). Per region, but the same in every region,
+ *   so any region's do; a finished season's archive wins over a live record.
+ * - **Vicious mounts**: `mounts` by `seasonId`, a pair from season 26 on.
+ * - **Gear**: `gear` by `seasonIds`, the Gladiator and Elite sets and arsenals.
+ *
+ * A season is listed when it has any of the three. The season list and each
+ * season are cached apart, for `SEASON_REWARDS_CACHE_TTL_SECONDS`, and a
+ * requested season is checked against the list first, so an unknown id costs
+ * no read.
  */
 @Injectable()
 export class PvpSeasonRewardsService {
@@ -85,15 +143,12 @@ export class PvpSeasonRewardsService {
       });
     }
 
-    const season = await this.cache.getOrLoad(
+    // Never null: a listed season loads, its lists empty at worst.
+    const season = (await this.cache.getOrLoad(
       seasonKey(listed.seasonId),
       () => this.load(listed),
       this.ttlSeconds,
-    );
-    // Gone between the list's read and this one: only a rollover or a test gets here.
-    if (!season) {
-      throw new NotFoundException({ message: `No rewards for PvP season ${listed.seasonId}` });
-    }
+    ))!;
 
     return { season, seasons: query.includeSeasons ? seasons : null };
   }
@@ -103,55 +158,94 @@ export class PvpSeasonRewardsService {
     // Never null: the loader returns a list, empty at worst, or throws.
     return (await this.cache.getOrLoad(
       PVP_REWARD_SEASONS_CACHE_KEY,
-      async () => {
-        const [archived, live] = await Promise.all([
-          this.archive
-            .aggregate<{ _id: number; name: string | null; names: string[] }>([
-              { $match: HAS_ACHIEVEMENTS },
-              {
-                $group: {
-                  _id: '$seasonId',
-                  name: { $max: '$name' },
-                  names: { $first: '$achievements.name' },
-                },
-              },
-            ])
-            .toArray(),
-          this.live
-            .find(HAS_ACHIEVEMENTS, {
-              projection: { _id: 0, seasonId: 1, name: 1, 'achievements.name': 1 },
-            })
-            .toArray(),
-        ]);
-
-        const seasons = new Map<number, PvpRewardSeason>();
-        for (const season of archived) {
-          seasons.set(season._id, pvpRewardSeasonOf(season._id, season.name, season.names));
-        }
-        for (const season of live) {
-          if (seasons.has(season.seasonId)) continue;
-          const names = (season.achievements ?? []).map((achievement) => achievement.name ?? '');
-          seasons.set(season.seasonId, pvpRewardSeasonOf(season.seasonId, season.name, names));
-        }
-
-        return [...seasons.values()].sort((a, b) => b.seasonId - a.seasonId);
-      },
+      () => this.loadSeasons(),
       this.ttlSeconds,
     ))!;
   }
 
-  private async load(listed: PvpRewardSeason): Promise<PvpSeasonRewards | null> {
-    const filter = { seasonId: listed.seasonId, ...HAS_ACHIEVEMENTS };
+  private async loadSeasons(): Promise<PvpRewardSeason[]> {
+    const [archived, live, mountSeasons, gearSeasons] = await Promise.all([
+      // Every finished season, for its name, and its achievements' names for the label.
+      this.archive
+        .aggregate<{ _id: number; name: string | null; names: string[] | null }>([
+          {
+            $group: {
+              _id: '$seasonId',
+              name: { $max: '$name' },
+              names: { $max: '$achievements.name' },
+            },
+          },
+        ])
+        .toArray(),
+      this.live
+        .find({}, { projection: { _id: 0, seasonId: 1, name: 1, 'achievements.name': 1 } })
+        .toArray(),
+      this.mounts.distinct('seasonId', { seasonId: { $ne: null } }),
+      this.gear.distinct('seasonIds'),
+    ]);
+
+    const names = new Map<number, { name: string | null; achievements: string[] }>();
+    for (const season of archived) {
+      names.set(season._id, { name: season.name, achievements: season.names ?? [] });
+    }
+    for (const season of live) {
+      const known = names.get(season.seasonId);
+      if (known?.achievements.length) continue;
+      names.set(season.seasonId, {
+        name: known?.name ?? season.name ?? null,
+        achievements: (season.achievements ?? []).map((achievement) => achievement.name ?? ''),
+      });
+    }
+
+    const rewarded = new Set<number>([
+      ...[...names].filter(([, season]) => season.achievements.length > 0).map(([id]) => id),
+      ...(mountSeasons as number[]),
+      ...(gearSeasons as number[]),
+    ]);
+
+    return [...rewarded]
+      .sort((a, b) => b - a)
+      .map((seasonId) => {
+        const season = names.get(seasonId);
+        return pvpRewardSeasonOf(seasonId, season?.name, season?.achievements ?? []);
+      });
+  }
+
+  private async load(listed: PvpRewardSeason): Promise<PvpSeasonRewards> {
+    const { seasonId } = listed;
     const projection = { _id: 0, achievements: 1 };
 
-    const archived = await this.archive.findOne(filter, { projection });
-    const document = archived ?? (await this.live.findOne(filter, { projection }));
-    if (!document) return null;
+    const [archived, live, mounts, gear] = await Promise.all([
+      this.archive.find({ seasonId }, { projection }).toArray(),
+      this.live.find({ seasonId }, { projection }).toArray(),
+      this.mounts
+        .find(
+          { seasonId },
+          {
+            projection: { _id: 0, id: 1, name: 1, faction: 1, creatureDisplayId: 1, image: 1 },
+            hint: Indexes.MountSeason,
+          },
+        )
+        .toArray(),
+      this.gear
+        .find(
+          { seasonIds: seasonId },
+          { projection: { _id: 0, addedAt: 0 }, hint: Indexes.GearSeason },
+        )
+        .toArray(),
+    ]);
+
+    // Any region's: they are the same. The archive's first, once the season is in it.
+    const withAchievements = [...archived, ...live].find(
+      (document) => (document.achievements?.length ?? 0) > 0,
+    );
 
     return {
       ...listed,
-      achievements: (document.achievements ?? []).map(seasonAchievementOf),
-      provisional: archived === null,
+      achievements: (withAchievements?.achievements ?? []).map(seasonAchievementOf),
+      viciousMounts: viciousMountsOf(mounts),
+      gear: seasonGearOf(gear),
+      provisional: archived.length === 0,
     };
   }
 
@@ -161,5 +255,13 @@ export class PvpSeasonRewardsService {
 
   private get live() {
     return this.mongo.collection<SeasonStateDocument>(Collections.SeasonState);
+  }
+
+  private get mounts() {
+    return this.mongo.collection<MountDocument>(Collections.Mounts);
+  }
+
+  private get gear() {
+    return this.mongo.collection<GearDocument>(Collections.Gear);
   }
 }

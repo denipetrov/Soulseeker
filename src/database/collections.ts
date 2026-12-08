@@ -41,6 +41,10 @@ export const Collections = {
   // Hidden players and guilds (Rankwarden's `POST /hidden`): the list itself.
   HiddenEntries: 'hidden_entries',
 
+  // PvP season rewards beyond the achievements: Vicious mounts, Gladiator and Elite gear.
+  Mounts: 'mounts',
+  Gear: 'gear',
+
   // News: the latest Blizzard posts from the forums' Blue Tracker, previews only.
   ForumPosts: 'forum_posts',
 } as const;
@@ -63,6 +67,10 @@ export const Indexes = {
   ForumPostId: 'forum_post_id',
   /** `{ categoryId: 1, id: -1 }` on `forum_posts`: one forum category, newest first. */
   ForumPostCategory: 'forum_post_category',
+  /** `{ seasonId: 1, faction: 1 }` on `mounts`: one season's Vicious pair. */
+  MountSeason: 'mount_season',
+  /** `{ seasonIds: 1, type: 1 }` on `gear`, multikey: one season's sets and arsenals. */
+  GearSeason: 'gear_season',
 } as const;
 
 /**

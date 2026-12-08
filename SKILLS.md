@@ -1184,12 +1184,24 @@ achievement type and mapper, the label rules) are in `src/seasons/season-rewards
     'static'`, `unarchivable`, no dates).
   - Mythic+: `mplus_seasons.rewards` (`status`, `pvpSeasonId`, `label`, `achievements`,
     `finalised`). A season with no achievements (`missing`: Legion, BfA 1) is not listed.
+  - PvP only, beyond the achievements: Rankwarden's `mounts` (Vicious mounts, a pair per
+    season from 26, by `seasonId`; a mount with `seasonId: null` is no season's and never
+    shown) and `gear` (Gladiator and Elite armour sets and weapon arsenals, one Blizzard
+    ensemble or arsenal item each, by the multikey `seasonIds`). Read with the
+    `mount_season` and `gear_season` indexes by name. A PvP season is listed when it has
+    achievements, mounts or gear: one whose achievements are not read yet still shows its
+    mounts and gear, with `achievements: []`.
 - **Parameters.** `season`: `current` (default), the newest season with achievements, or a
   PvP season id / Mythic+ slug. `includeSeasons`: `true` adds `seasons`, newest first, for a
   season picker; otherwise `seasons` is null.
 - **Answer.** `{ season, seasons }`. A season has `achievements`, each `{ achievementId (null
   for TBC 1's Gladiator), name, reward, title, mount { id, name, creatureDisplayId, image },
-  item { id, name } }`, by achievement id. PvP adds `seasonId`, `label`, `expansion`;
+  item { id, name } }`, by achievement id. PvP adds `seasonId`, `label`, `expansion`,
+  `viciousMounts` (`{ id, name, faction, creatureDisplayId, image }`, Alliance first; empty
+  before 26) and `gear: { gladiatorSets, eliteSets, gladiatorWeapons, eliteWeapons }`, each
+  a list of `{ itemId, name, classes, seasonIds, description, useText }` in class order
+  (arsenals, which have no classes, by item id). `itemId` is Blizzard's ensemble or arsenal
+  item, for its icon and appearances; a set can span two seasons (`seasonIds: [21, 22]`).
   Mythic+ adds `slug`, `name` (Raider.io's, "MN Season 2"), `label`, `expansion` and
   `pvpSeasonId`. The mapper picks fields down to the mount, so a new Rankwarden field stays
   out until it is added here. No tier sets: Rankwarden dropped them.
@@ -1198,15 +1210,16 @@ achievement type and mapper, the label rules) are in `src/seasons/season-rewards
   Seasons 1–15 have neither ("Gladiator: Season 14"), so their `label` is null; Rankwarden
   has the labels (`LEGACY_PVP_SEASONS`) but does not store them. Seasons 16–26 read as
   Blizzard names them ("Warlords Season 3"). Mythic+: `rewards.label`.
-- **`provisional`.** PvP: the season came from `season_state`, so it is live and re-read.
+- **`provisional`.** PvP: the season has no `archive_seasons` document yet, so it is live
+  and re-read.
   Mythic+: `rewards.finalised` is not true.
 - **Order.** PvP by `seasonId` descending. Mythic+ by the catalogue's rule (`newestFirst`:
   newest expansion, then the latest to open).
 - **404** for a season with no achievements, checked against the cached list before any
   read, and when nothing is stored. **400** for a malformed `season` or `includeSeasons`.
-- **Cache.** The list (`pvp:season-rewards:v3:seasons`, `pve:season-rewards:v2:seasons`) and
+- **Cache.** The list (`pvp:season-rewards:v4:seasons`, `pve:season-rewards:v2:seasons`) and
   each season (`…:<seasonId>`, `…:<slug>`) apart, for `SEASON_REWARDS_CACHE_TTL_SECONDS`
-  (1 h). One PvP season is ~4 KB.
+  (1 h). One PvP season is ~2–14 KB (season 42 ~12 KB: 26 sets).
 
 ### PvE Mythic+ compositions
 
@@ -1912,7 +1925,7 @@ Raider.io quota); **S** marks a write to Rankwarden through its sync endpoint.
 | `/pve/spec-representation?region=world` | 200, `percent`s sum to ~100 |
 | `/pve/tier-list?region=world` | 200, `minScore` 2000, 40 specs |
 | `/pve/mplus-cutoffs?region=us` | 200 **U**, `populations` and `history` |
-| `/pvp/season-rewards?includeSeasons=true` | 200, season 42 `provisional`, ~14 `achievements` with the Gladiator mount; `seasons` 42 → 1 |
+| `/pvp/season-rewards?includeSeasons=true` | 200, season 42 `provisional`, ~14 `achievements` with the Gladiator mount, two `viciousMounts`, 13 + 13 sets and 2 arsenals; `seasons` 42 → 1 |
 | `/pve/season-rewards?includeSeasons=true` | 200 once Rankwarden has read the Mythic+ rewards, `season-mn-2` first |
 
 Send a second identical request to see the cache: the same body, much faster. A
