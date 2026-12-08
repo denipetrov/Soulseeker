@@ -181,7 +181,9 @@ export class PvpSeasonRewardsService {
         .find({}, { projection: { _id: 0, seasonId: 1, name: 1, 'achievements.name': 1 } })
         .toArray(),
       this.mounts.distinct('seasonId', { seasonId: { $ne: null } }),
-      this.gear.distinct('seasonIds'),
+      // A set no season names (`seasonIds: []`) would come back as `null`: distinct reads an
+      // empty array as one. Rankwarden keeps two such ("Gladiator's Ragged Armor").
+      this.gear.distinct('seasonIds', { 'seasonIds.0': { $exists: true } }),
     ]);
 
     const names = new Map<number, { name: string | null; achievements: string[] }>();
@@ -197,13 +199,15 @@ export class PvpSeasonRewardsService {
       });
     }
 
-    const rewarded = new Set<number>([
+    const rewarded = new Set<unknown>([
       ...[...names].filter(([, season]) => season.achievements.length > 0).map(([id]) => id),
-      ...(mountSeasons as number[]),
-      ...(gearSeasons as number[]),
+      ...mountSeasons,
+      ...gearSeasons,
     ]);
 
+    // Season ids only: a stray null or other value never becomes an empty entry.
     return [...rewarded]
+      .filter((id): id is number => Number.isInteger(id) && (id as number) > 0)
       .sort((a, b) => b - a)
       .map((seasonId) => {
         const season = names.get(seasonId);

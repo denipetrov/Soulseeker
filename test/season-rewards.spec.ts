@@ -161,6 +161,8 @@ const GEAR = [
   gearItem(5200, 'gladiator-weapons', [], [42]),
   // Earned in two seasons.
   gearItem(5300, 'elite-weapons', [], [41, 42]),
+  // No season's: never a season of its own.
+  gearItem(5400, 'gladiator-set', [WARRIOR], []),
 ];
 const answeredGear = (id: number, classes: object[], seasonIds: number[]) => ({
   itemId: id,
@@ -319,6 +321,7 @@ describe('GET /pvp/season-rewards', () => {
       { seasonId: 38, label: 'The War Within Season 1', expansion: 'The War Within' },
       // Nothing names a legacy season.
       { seasonId: 1, label: null, expansion: null },
+      // And nothing for the set no season names.
     ]);
   });
 
