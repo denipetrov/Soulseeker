@@ -23,8 +23,8 @@ import { PvpSeasonRewardsService } from './pvp-season-rewards.service.js';
 const EXAMPLE: PvpSeasonRewardsResponse = {
   season: {
     seasonId: 42,
-    label: 'Midnight Season 2',
-    expansion: 'Midnight',
+    label: 'Venomous',
+    expansionId: 11,
     achievements: [
       {
         achievementId: 62922,
@@ -73,16 +73,8 @@ const EXAMPLE: PvpSeasonRewardsResponse = {
       },
     ],
     gear: {
-      gladiatorSets: [
-        {
-          itemId: 278639,
-          name: 'Ensemble: Venomous Gladiator’s Warrior Armor',
-          classes: [{ id: 1, name: 'Warrior' }],
-          seasonIds: [42],
-          description: 'Midnight Season 2',
-          useText: 'Use: Collect the appearances of the Venomous Gladiator’s Warrior armor set.',
-        },
-      ],
+      // Every class has an Elite set and there is an Elite arsenal, so no Gladiator ones.
+      gladiatorSets: [],
       eliteSets: [
         {
           itemId: 278641,
@@ -92,18 +84,10 @@ const EXAMPLE: PvpSeasonRewardsResponse = {
           description: 'Midnight Season 2',
           useText:
             'Use: Collect the appearances of the Elite Venomous Gladiator’s Death Knight armor set.',
+          faction: null,
         },
       ],
-      gladiatorWeapons: [
-        {
-          itemId: 278640,
-          name: 'Arsenal: Venomous Gladiator’s Weapons',
-          classes: [],
-          seasonIds: [42],
-          description: 'Midnight Season 2',
-          useText: 'Use: Collect the appearances of the Venomous Gladiator’s weapon set.',
-        },
-      ],
+      gladiatorWeapons: [],
       eliteWeapons: [
         {
           itemId: 278654,
@@ -112,15 +96,37 @@ const EXAMPLE: PvpSeasonRewardsResponse = {
           seasonIds: [42],
           description: 'Midnight Season 2',
           useText: 'Use: Collect the appearances of the Elite Venomous Gladiator’s weapon set.',
+          faction: null,
+        },
+      ],
+      gladiatorTabards: [
+        {
+          itemId: 272005,
+          name: 'Venomous Gladiator’s Tabard',
+          classes: [],
+          seasonIds: [42],
+          description: 'Midnight Season 2',
+          useText: null,
+          faction: 'ALLIANCE',
+        },
+        {
+          itemId: 272006,
+          name: 'Venomous Gladiator’s Tabard',
+          classes: [],
+          seasonIds: [42],
+          description: 'Midnight Season 2',
+          useText: null,
+          faction: 'HORDE',
         },
       ],
     },
     provisional: true,
   },
   seasons: [
-    { seasonId: 42, label: 'Midnight Season 2', expansion: 'Midnight' },
-    { seasonId: 41, label: 'Midnight Season 1', expansion: 'Midnight' },
-    { seasonId: 1, label: null, expansion: null },
+    { seasonId: 42, label: 'Venomous', expansionId: 11 },
+    { seasonId: 41, label: 'Galactic', expansionId: 11 },
+    { seasonId: 8, label: 'Wrathful', expansionId: 2 },
+    { seasonId: 1, label: null, expansionId: 1 },
   ],
 };
 
@@ -143,7 +149,11 @@ export class PvpSeasonRewardsController {
       'from The Burning Crusade Season 1 on (seasons before 27 from Rankwarden’s own data, ' +
       'with no label yet); its Vicious mounts (an Alliance and a Horde one, from Battle for ' +
       'Azeroth Season 1 on); and its gear: the Gladiator and Elite armour sets and weapon ' +
-      'arsenals, each by Blizzard item id, with the classes that can use it. A set can span ' +
+      'arsenals and the Gladiator tabard, each by Blizzard item id, with the classes (and, for ' +
+      'some tabards, the faction) that can use it. One look per class: where the season has an ' +
+      'Elite set for a class, its Gladiator set is left out, and an Elite arsenal replaces the ' +
+      'Gladiator one. `label` is the season’s word on its gear ' +
+      'and titles ("Wrathful"); `expansionId` is Blizzard’s expansion number. A set can span ' +
       'two seasons (`seasonIds`). The rating each title took is on `GET /pvp/seasons`. Without ' +
       '`season`, the newest season. `includeSeasons=true` adds every season with rewards, ' +
       'newest first, for a season picker: request it once, then ask for a season at a time. ' +

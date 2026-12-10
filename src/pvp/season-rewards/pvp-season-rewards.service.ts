@@ -5,12 +5,7 @@ import type { Env } from '../../config/env.schema.js';
 import { Collections, Indexes } from '../../database/collections.js';
 import { MongoService } from '../../database/mongo.service.js';
 import { CacheService } from '../../redis/cache.service.js';
-import {
-  labelOfPvpSeasonName,
-  parseSeasonLabel,
-  seasonAchievementOf,
-  seasonLabelOf,
-} from '../../seasons/season-rewards.js';
+import { seasonAchievementOf } from '../../seasons/season-rewards.js';
 import type { ArchiveSeasonDocument, SeasonStateDocument } from '../entities/season.entity.js';
 import type { PvpSeasonRewardsQuery } from './dto/pvp-season-rewards-query.dto.js';
 import type {
@@ -26,10 +21,11 @@ import type {
 
 /**
  * The season list's key in Redis, under the cache prefix; one season's is
- * `pvp:season-rewards:v4:<seasonId>`. `v4`: with the Vicious mounts and gear.
+ * `pvp:season-rewards:v6:<seasonId>`. `v6`: a Gladiator set or arsenal an Elite
+ * one replaces is left out.
  */
-export const PVP_REWARD_SEASONS_CACHE_KEY = 'pvp:season-rewards:v4:seasons';
-const seasonKey = (seasonId: number) => `pvp:season-rewards:v4:${seasonId}`;
+export const PVP_REWARD_SEASONS_CACHE_KEY = 'pvp:season-rewards:v6:seasons';
+const seasonKey = (seasonId: number) => `pvp:season-rewards:v6:${seasonId}`;
 
 /** Alliance first, then Horde, then a mount either side can use. */
 const FACTION_ORDER = { ALLIANCE: 0, HORDE: 1 } as const;
@@ -39,21 +35,44 @@ const GEAR_LIST: Record<GearDocument['type'], keyof PvpSeasonGear> = {
   'elite-set': 'eliteSets',
   'gladiator-weapons': 'gladiatorWeapons',
   'elite-weapons': 'eliteWeapons',
+  'gladiator-tabard': 'gladiatorTabards',
 };
 
-/** The label, from the achievements' names first, then Blizzard's season name. */
-export function pvpRewardSeasonOf(
-  seasonId: number,
-  name: string | null | undefined,
-  achievementNames: readonly string[],
-): PvpRewardSeason {
-  const label = seasonLabelOf(achievementNames) ?? labelOfPvpSeasonName(name);
+/**
+ * How often each label names the gear a season owns: gear whose first season
+ * it is. `null` counts too: the first season's plain "Gladiator's" sets.
+ */
+export type OwnedLabels = ReadonlyMap<string | null, number>;
 
-  return {
-    seasonId,
-    label,
-    expansion: label ? (parseSeasonLabel(label)?.expansion ?? null) : null,
-  };
+/**
+ * A season's label, from its gear: the word its Gladiator gear and titles carry
+ * ("Wrathful"). Of the labels on the gear the season owns (a set earned in two
+ * seasons is the first one's), the one the season's own "<label> Gladiator"
+ * title has — season 5 owns Hateful, Deadly and Savage gear alike, and its
+ * title is Deadly Gladiator; season 24's tabards say Dominant and Dominating —
+ * else the most frequent, which may be none: season 1's ten plain
+ * "Gladiator's" sets outvote the one arsenal it shares with Merciless. A
+ * season that owns no gear (20: it wore 19's Vindictive sets) takes the word
+ * from its Gladiator title, which is what the gear's label is.
+ */
+export function seasonLabelOf(
+  owned: OwnedLabels | undefined,
+  titles: readonly string[],
+): string | null {
+  const titled = new Set(
+    titles
+      .map((title) => /^(\S+) Gladiator$/.exec(title)?.[1])
+      .filter((word) => word !== undefined),
+  );
+  const labels = [...(owned ?? new Map<string | null, number>())].sort(
+    ([a, countA], [b, countB]) => countB - countA || (a ?? '').localeCompare(b ?? ''),
+  );
+
+  const matched = labels.find(([label]) => label !== null && titled.has(label));
+  if (matched) return matched[0];
+  if (labels.length > 0) return labels[0][0];
+
+  return [...titled].sort()[0] ?? null;
 }
 
 /** The answer's fields only, Alliance first: anything Rankwarden adds later stays out. */
@@ -71,21 +90,42 @@ export function viciousMountsOf(documents: readonly MountDocument[]): PvpVicious
     }));
 }
 
-/** By kind, each list in class order (arsenals, with no class, by item id). */
+/** The classes a set is for, as one key: a set per armour type has several. */
+const classKey = (item: PvpGearItem) =>
+  item.classes
+    .map((cls) => cls.id)
+    .sort((a, b) => a - b)
+    .join(',');
+
+/**
+ * By kind, each list in class order (arsenals and tabards, with no class, by
+ * item id). One look per class: where a season has an Elite set for the same
+ * classes, its Gladiator set is left out; where it has an Elite arsenal, its
+ * Gladiator arsenal is. A class with no Elite set keeps its Gladiator one.
+ */
 export function seasonGearOf(documents: readonly GearDocument[]): PvpSeasonGear {
   const gear: PvpSeasonGear = {
     gladiatorSets: [],
     eliteSets: [],
     gladiatorWeapons: [],
     eliteWeapons: [],
+    gladiatorTabards: [],
   };
   const firstClass = (item: GearDocument) => item.classes?.[0]?.id ?? Number.MAX_SAFE_INTEGER;
+  const faction = (item: GearDocument) => (item.faction ? FACTION_ORDER[item.faction] : -1);
 
-  for (const item of [...documents].sort((a, b) => firstClass(a) - firstClass(b) || a.id - b.id)) {
+  const ordered = [...documents].sort(
+    (a, b) => firstClass(a) - firstClass(b) || faction(a) - faction(b) || a.id - b.id,
+  );
+  for (const item of ordered) {
     const list = GEAR_LIST[item.type];
     if (!list) continue;
     gear[list].push(gearItemOf(item));
   }
+
+  const elite = new Set(gear.eliteSets.map(classKey));
+  gear.gladiatorSets = gear.gladiatorSets.filter((set) => !elite.has(classKey(set)));
+  if (gear.eliteWeapons.length > 0) gear.gladiatorWeapons = [];
 
   return gear;
 }
@@ -97,6 +137,7 @@ const gearItemOf = (item: GearDocument): PvpGearItem => ({
   seasonIds: [...(item.seasonIds ?? [])],
   description: item.description ?? null,
   useText: item.useText ?? null,
+  faction: item.faction ?? null,
 });
 
 /**
@@ -164,43 +205,87 @@ export class PvpSeasonRewardsService {
   }
 
   private async loadSeasons(): Promise<PvpRewardSeason[]> {
-    const [archived, live, mountSeasons, gearSeasons] = await Promise.all([
-      // Every finished season, for its name, and its achievements' names for the label.
+    const [archived, live, mountSeasons, gearSeasons, ownedLabels] = await Promise.all([
+      // Every finished season: its expansion, and its achievements' titles for the label.
       this.archive
-        .aggregate<{ _id: number; name: string | null; names: string[] | null }>([
+        .aggregate<{
+          _id: number;
+          expansionId: number | null;
+          achievements: number;
+          titles: (string | null)[] | null;
+        }>([
           {
             $group: {
               _id: '$seasonId',
-              name: { $max: '$name' },
-              names: { $max: '$achievements.name' },
+              expansionId: { $max: '$expansionId' },
+              achievements: { $max: { $size: { $ifNull: ['$achievements', []] } } },
+              titles: { $max: '$achievements.title' },
             },
           },
         ])
         .toArray(),
       this.live
-        .find({}, { projection: { _id: 0, seasonId: 1, name: 1, 'achievements.name': 1 } })
+        .find({}, { projection: { _id: 0, seasonId: 1, expansionId: 1, 'achievements.title': 1 } })
         .toArray(),
       this.mounts.distinct('seasonId', { seasonId: { $ne: null } }),
       // A set no season names (`seasonIds: []`) would come back as `null`: distinct reads an
       // empty array as one. Rankwarden keeps two such ("Gladiator's Ragged Armor").
       this.gear.distinct('seasonIds', { 'seasonIds.0': { $exists: true } }),
+      this.gear
+        .aggregate<{ _id: { seasonId: number; label: string | null }; count: number }>([
+          { $match: { 'seasonIds.0': { $exists: true } } },
+          {
+            $group: {
+              _id: {
+                seasonId: { $arrayElemAt: ['$seasonIds', 0] },
+                label: { $ifNull: ['$label', null] },
+              },
+              count: { $sum: 1 },
+            },
+          },
+        ])
+        .toArray(),
     ]);
 
-    const names = new Map<number, { name: string | null; achievements: string[] }>();
+    const seasons = new Map<
+      number,
+      { expansionId: number | null; achievements: boolean; titles: string[] }
+    >();
+    const titlesOf = (titles: readonly (string | null | undefined)[] | null | undefined) =>
+      (titles ?? []).filter((title): title is string => typeof title === 'string');
     for (const season of archived) {
-      names.set(season._id, { name: season.name, achievements: season.names ?? [] });
+      seasons.set(season._id, {
+        expansionId: season.expansionId ?? null,
+        achievements: season.achievements > 0,
+        titles: titlesOf(season.titles),
+      });
     }
     for (const season of live) {
-      const known = names.get(season.seasonId);
-      if (known?.achievements.length) continue;
-      names.set(season.seasonId, {
-        name: known?.name ?? season.name ?? null,
-        achievements: (season.achievements ?? []).map((achievement) => achievement.name ?? ''),
+      const known = seasons.get(season.seasonId);
+      // Any region's expansion: a record not swept yet has none.
+      const expansionId = known?.expansionId ?? season.expansionId ?? null;
+      // The achievements: the archive's, or the first live region's that has them.
+      if (known?.achievements) {
+        known.expansionId = expansionId;
+        continue;
+      }
+      const achievements = season.achievements ?? [];
+      seasons.set(season.seasonId, {
+        expansionId,
+        achievements: achievements.length > 0,
+        titles: titlesOf(achievements.map((achievement) => achievement.title)),
       });
     }
 
+    const owned = new Map<number, Map<string | null, number>>();
+    for (const { _id, count } of ownedLabels) {
+      const labels = owned.get(_id.seasonId) ?? new Map<string | null, number>();
+      labels.set(_id.label, count);
+      owned.set(_id.seasonId, labels);
+    }
+
     const rewarded = new Set<unknown>([
-      ...[...names].filter(([, season]) => season.achievements.length > 0).map(([id]) => id),
+      ...[...seasons].filter(([, season]) => season.achievements).map(([id]) => id),
       ...mountSeasons,
       ...gearSeasons,
     ]);
@@ -209,10 +294,11 @@ export class PvpSeasonRewardsService {
     return [...rewarded]
       .filter((id): id is number => Number.isInteger(id) && (id as number) > 0)
       .sort((a, b) => b - a)
-      .map((seasonId) => {
-        const season = names.get(seasonId);
-        return pvpRewardSeasonOf(seasonId, season?.name, season?.achievements ?? []);
-      });
+      .map((seasonId) => ({
+        seasonId,
+        label: seasonLabelOf(owned.get(seasonId), seasons.get(seasonId)?.titles ?? []),
+        expansionId: seasons.get(seasonId)?.expansionId ?? null,
+      }));
   }
 
   private async load(listed: PvpRewardSeason): Promise<PvpSeasonRewards> {

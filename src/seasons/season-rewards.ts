@@ -78,37 +78,3 @@ export function seasonAchievementOf(stored: StoredSeasonAchievement): SeasonAchi
     item: item ? { id: item.id, name: item.name } : null,
   };
 }
-
-/** "Midnight Season 2" → Midnight, 2. Null for a label of another form. */
-export function parseSeasonLabel(label: string): { expansion: string; season: number } | null {
-  const match = /^(.+) Season (\d+)$/.exec(label);
-  return match ? { expansion: match[1], season: Number(match[2]) } : null;
-}
-
-/**
- * The season label most of a season's achievement names end in, as Rankwarden
- * reads it (`seasonLabelOf` there): "Gladiator: Midnight Season 2" → "Midnight
- * Season 2". "Hero of the Horde: Venomous" carries none and is outvoted. Null
- * when none does — the legacy seasons' achievements ("Merciless Gladiator").
- */
-export function seasonLabelOf(names: readonly string[]): string | null {
-  const counts = new Map<string, number>();
-  for (const name of names) {
-    const at = name.lastIndexOf(': ');
-    const label = at >= 0 ? name.slice(at + 2) : '';
-    if (parseSeasonLabel(label)) counts.set(label, (counts.get(label) ?? 0) + 1);
-  }
-
-  let best: string | null = null;
-  for (const [label, count] of counts) {
-    if (best === null || count > (counts.get(best) ?? 0)) best = label;
-  }
-
-  return best;
-}
-
-/** Blizzard's PvP season name, "Player vs. Player (Midnight Season 2)" → "Midnight Season 2". */
-export function labelOfPvpSeasonName(name: string | null | undefined): string | null {
-  const label = /^Player vs\. Player \((.+)\)$/.exec(name ?? '')?.[1] ?? null;
-  return label && parseSeasonLabel(label) ? label : null;
-}

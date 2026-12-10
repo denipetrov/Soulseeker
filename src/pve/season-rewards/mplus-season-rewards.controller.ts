@@ -25,7 +25,7 @@ const EXAMPLE: MplusSeasonRewardsResponse = {
     slug: 'season-mn-2',
     name: 'MN Season 2',
     label: 'Midnight Season 2',
-    expansion: 'Midnight',
+    expansionId: 11,
     achievements: [
       {
         achievementId: 62446,
@@ -61,8 +61,8 @@ const EXAMPLE: MplusSeasonRewardsResponse = {
     provisional: true,
   },
   seasons: [
-    { slug: 'season-mn-2', name: 'MN Season 2', label: 'Midnight Season 2', expansion: 'Midnight' },
-    { slug: 'season-mn-1', name: 'MN Season 1', label: 'Midnight Season 1', expansion: 'Midnight' },
+    { slug: 'season-mn-2', name: 'MN Season 2', label: 'Midnight Season 2', expansionId: 11 },
+    { slug: 'season-mn-1', name: 'MN Season 1', label: 'Midnight Season 1', expansionId: 11 },
   ],
 };
 

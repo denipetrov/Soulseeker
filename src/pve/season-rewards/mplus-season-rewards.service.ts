@@ -6,7 +6,7 @@ import { Collections } from '../../database/collections.js';
 import { MongoService } from '../../database/mongo.service.js';
 import { CacheService } from '../../redis/cache.service.js';
 import { newestFirst } from '../../seasons/pve-catalogue.service.js';
-import { parseSeasonLabel, seasonAchievementOf } from '../../seasons/season-rewards.js';
+import { seasonAchievementOf } from '../../seasons/season-rewards.js';
 import type { MplusSeasonRewardsQuery } from './dto/mplus-season-rewards-query.dto.js';
 import type {
   MplusRewardSeason,
@@ -17,23 +17,20 @@ import type {
 
 /**
  * The season list's key in Redis, under the cache prefix; one season's is
- * `pve:season-rewards:v2:<slug>`. `v2`: read from `mplus_seasons.rewards`, not
- * the retired `mplus_season_rewards`.
+ * `pve:season-rewards:v3:<slug>`. `v3`: `expansionId` in place of `expansion`.
  */
-export const MPLUS_REWARD_SEASONS_CACHE_KEY = 'pve:season-rewards:v2:seasons';
-const seasonKey = (slug: string) => `pve:season-rewards:v2:${slug}`;
+export const MPLUS_REWARD_SEASONS_CACHE_KEY = 'pve:season-rewards:v3:seasons';
+const seasonKey = (slug: string) => `pve:season-rewards:v3:${slug}`;
 
 /** A season with at least one rewarding achievement. */
 const HAS_ACHIEVEMENTS = { 'rewards.achievements.0': { $exists: true } } as const;
 
 export function mplusRewardSeasonOf(document: MplusSeasonRewardsDocument): MplusRewardSeason {
-  const label = document.rewards?.label ?? null;
-
   return {
     slug: document.slug,
     name: document.name,
-    label,
-    expansion: label ? (parseSeasonLabel(label)?.expansion ?? null) : null,
+    label: document.rewards?.label ?? null,
+    expansionId: document.expansionId ?? null,
   };
 }
 

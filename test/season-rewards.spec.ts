@@ -39,7 +39,6 @@ const LIVE_42 = [
     mount: mount(2821),
     item: { id: 275302, name: 'Mount 2821' },
   }),
-  // No label in its name: outvoted.
   achievement(62940, 'Hero of the Horde: Venomous'),
 ];
 const ARCHIVED_41 = [
@@ -48,9 +47,11 @@ const ARCHIVED_41 = [
 ];
 /** Season 41 as a region that has not rolled over yet still has it: the archive wins. */
 const STALE_41 = [achievement(61001, 'Gladiator: Midnight Season 1 (stale)')];
-/** Names without a label: Blizzard's season name gives it. */
+/** No gear of its own: its label is its Gladiator title's word. */
 const ARCHIVED_39 = [achievement(39001, 'Prized Gladiator'), achievement(39002, 'Prized Legend')];
-/** A legacy season, written by Rankwarden from its own data: no label anywhere. */
+/** Owns gear under three labels; its Gladiator title names the right one. */
+const ARCHIVED_5 = [achievement(3336, 'Deadly Gladiator')];
+/** A legacy season, written by Rankwarden from its own data: plain "Gladiator", no label. */
 const LEGACY_1 = [
   {
     achievementId: null,
@@ -77,29 +78,44 @@ const ARCHIVE_SEASONS = [
       achievements: LEGACY_1,
       achievementsSource: 'static',
       unarchivable: true,
+      expansionId: 1,
     }),
   ),
+  archiveSeason(5, 'us', {
+    achievements: ARCHIVED_5,
+    achievementsSource: 'static',
+    unarchivable: true,
+    expansionId: 2,
+  }),
   archiveSeason(39, 'us', {
     name: 'Player vs. Player (The War Within Season 2)',
     achievements: ARCHIVED_39,
     achievementsSource: 'live',
+    expansionId: 10,
   }),
   // Rewards not read yet, and no mounts or gear: not listed.
-  archiveSeason(40, 'us', { name: null }),
-  // Achievements not read yet, but its Vicious mounts are known: listed.
-  archiveSeason(38, 'us', { name: 'Player vs. Player (The War Within Season 1)' }),
-  ...['us', 'eu'].map((region) =>
-    archiveSeason(41, region, {
-      name: 'Player vs. Player (Midnight Season 1)',
-      achievements: ARCHIVED_41,
-      achievementsSource: 'live',
-    }),
-  ),
+  archiveSeason(40, 'us', { name: null, expansionId: 10 }),
+  // Achievements not read yet, but its Vicious mounts are known: listed, with no label.
+  archiveSeason(38, 'us', { name: 'Player vs. Player (The War Within Season 1)', expansionId: 10 }),
+  // One region's record has no expansion yet: the other's is taken.
+  archiveSeason(41, 'us', {
+    name: 'Player vs. Player (Midnight Season 1)',
+    achievements: ARCHIVED_41,
+    achievementsSource: 'live',
+  }),
+  archiveSeason(41, 'eu', {
+    name: 'Player vs. Player (Midnight Season 1)',
+    achievements: ARCHIVED_41,
+    achievementsSource: 'live',
+    expansionId: 11,
+  }),
 ];
 
 const seasonState = (region: string, seasonId: number, achievements?: object[]) => ({
   region,
   seasonId,
+  // Not set yet on the first region: another's is taken.
+  ...(region === 'us' ? {} : { expansionId: 11 }),
   name: `Player vs. Player (Midnight Season ${seasonId - 40})`,
   startsAt: new Date('2026-08-18'),
   endsAt: null,
@@ -142,11 +158,15 @@ const gearItem = (
   type: string,
   classes: { id: number; name: string }[],
   seasonIds: number[],
+  label: string | null,
+  faction: 'ALLIANCE' | 'HORDE' | null = null,
 ) => ({
   id,
   type,
   name: `Item ${id}`,
+  label,
   classes,
+  faction,
   seasonIds,
   description: 'Midnight Season 2',
   useText: `Use: Collect the appearances of item ${id}.`,
@@ -155,30 +175,61 @@ const gearItem = (
 const DRUID = { id: 11, name: 'Druid' };
 const WARRIOR = { id: 1, name: 'Warrior' };
 const GEAR = [
-  gearItem(5011, 'gladiator-set', [DRUID], [42]),
-  gearItem(5001, 'gladiator-set', [WARRIOR], [42]),
-  gearItem(5111, 'elite-set', [DRUID], [42]),
-  gearItem(5200, 'gladiator-weapons', [], [42]),
-  // Earned in two seasons.
-  gearItem(5300, 'elite-weapons', [], [41, 42]),
+  gearItem(5011, 'gladiator-set', [DRUID], [42], 'Venomous'),
+  gearItem(5001, 'gladiator-set', [WARRIOR], [42], 'Venomous'),
+  gearItem(5111, 'elite-set', [DRUID], [42], 'Venomous'),
+  gearItem(5200, 'gladiator-weapons', [], [42], 'Venomous'),
+  // One tabard per faction, stored Horde first.
+  gearItem(5502, 'gladiator-tabard', [], [42], 'Venomous', 'HORDE'),
+  gearItem(5501, 'gladiator-tabard', [], [42], 'Venomous', 'ALLIANCE'),
+  // Earned in two seasons: 41's label, and it does not name 42.
+  gearItem(5300, 'elite-weapons', [], [41, 42], 'Galactic'),
+  // Season 5 wore three tiers: more Hateful than Deadly, and Deadly is its title.
+  gearItem(6001, 'gladiator-set', [WARRIOR], [5], 'Hateful'),
+  gearItem(6002, 'gladiator-set', [DRUID], [5], 'Hateful'),
+  gearItem(6003, 'gladiator-set', [WARRIOR], [5], 'Deadly'),
+  // Season 1's plain "Gladiator's" sets outvote the arsenal it shares with Merciless.
+  gearItem(7001, 'gladiator-set', [WARRIOR], [1], null),
+  gearItem(7002, 'gladiator-set', [DRUID], [1], null),
+  // (In 1 and 5 here, so no unseeded season is listed.)
+  gearItem(7003, 'gladiator-weapons', [], [1, 5], 'Merciless'),
   // No season's: never a season of its own.
-  gearItem(5400, 'gladiator-set', [WARRIOR], []),
+  gearItem(5400, 'gladiator-set', [WARRIOR], [], 'Ragged'),
 ];
-const answeredGear = (id: number, classes: object[], seasonIds: number[]) => ({
+const answeredGear = (
+  id: number,
+  classes: object[],
+  seasonIds: number[],
+  faction: string | null = null,
+) => ({
   itemId: id,
   name: `Item ${id}`,
   classes,
   seasonIds,
   description: 'Midnight Season 2',
   useText: `Use: Collect the appearances of item ${id}.`,
+  faction,
 });
+// One look per class: the Druid's Elite set replaces its Gladiator one (5011)
+// and the Elite arsenal the Gladiator one (5200); the Warrior, with no Elite
+// set, keeps its Gladiator set.
 const GEAR_42 = {
-  gladiatorSets: [answeredGear(5001, [WARRIOR], [42]), answeredGear(5011, [DRUID], [42])],
+  gladiatorSets: [answeredGear(5001, [WARRIOR], [42])],
   eliteSets: [answeredGear(5111, [DRUID], [42])],
-  gladiatorWeapons: [answeredGear(5200, [], [42])],
+  gladiatorWeapons: [],
   eliteWeapons: [answeredGear(5300, [], [41, 42])],
+  gladiatorTabards: [
+    answeredGear(5501, [], [42], 'ALLIANCE'),
+    answeredGear(5502, [], [42], 'HORDE'),
+  ],
 };
-const NO_GEAR = { gladiatorSets: [], eliteSets: [], gladiatorWeapons: [], eliteWeapons: [] };
+const NO_GEAR = {
+  gladiatorSets: [],
+  eliteSets: [],
+  gladiatorWeapons: [],
+  eliteWeapons: [],
+  gladiatorTabards: [],
+};
 
 const SEASON_STATE = [
   seasonState('us', 42, LIVE_42),
@@ -297,8 +348,8 @@ describe('GET /pvp/season-rewards', () => {
     expect(body).toEqual({
       season: {
         seasonId: 42,
-        label: 'Midnight Season 2',
-        expansion: 'Midnight',
+        label: 'Venomous',
+        expansionId: 11,
         achievements: LIVE_42,
         viciousMounts: [answeredMount(3002, 'ALLIANCE'), answeredMount(3003, 'HORDE')],
         gear: GEAR_42,
@@ -313,14 +364,16 @@ describe('GET /pvp/season-rewards', () => {
 
     expect(status).toBe(200);
     expect(body.seasons).toEqual([
-      { seasonId: 42, label: 'Midnight Season 2', expansion: 'Midnight' },
-      { seasonId: 41, label: 'Midnight Season 1', expansion: 'Midnight' },
-      // From Blizzard's season name: the achievements carry no label.
-      { seasonId: 39, label: 'The War Within Season 2', expansion: 'The War Within' },
-      // Mounts only, so far.
-      { seasonId: 38, label: 'The War Within Season 1', expansion: 'The War Within' },
-      // Nothing names a legacy season.
-      { seasonId: 1, label: null, expansion: null },
+      // From the gear it owns.
+      { seasonId: 42, label: 'Venomous', expansionId: 11 },
+      { seasonId: 41, label: 'Galactic', expansionId: 11 },
+      // No gear of its own: its Gladiator title's word.
+      { seasonId: 39, label: 'Prized', expansionId: 10 },
+      // Mounts only, so far: nothing names it.
+      { seasonId: 38, label: null, expansionId: 10 },
+      // Its title picks Deadly over the more frequent Hateful; season 1 is plain Gladiator.
+      { seasonId: 5, label: 'Deadly', expansionId: 2 },
+      { seasonId: 1, label: null, expansionId: 1 },
       // And nothing for the set no season names.
     ]);
   });
@@ -331,8 +384,8 @@ describe('GET /pvp/season-rewards', () => {
     expect(status).toBe(200);
     expect(body.season).toEqual({
       seasonId: 41,
-      label: 'Midnight Season 1',
-      expansion: 'Midnight',
+      label: 'Galactic',
+      expansionId: 11,
       achievements: ARCHIVED_41,
       viciousMounts: [],
       // The arsenal earned in 41 and 42.
@@ -347,8 +400,8 @@ describe('GET /pvp/season-rewards', () => {
     expect(status).toBe(200);
     expect(body.season).toEqual({
       seasonId: 38,
-      label: 'The War Within Season 1',
-      expansion: 'The War Within',
+      label: null,
+      expansionId: 10,
       achievements: [],
       viciousMounts: [answeredMount(2500, 'ALLIANCE'), answeredMount(2501, 'HORDE')],
       gear: NO_GEAR,
@@ -362,10 +415,14 @@ describe('GET /pvp/season-rewards', () => {
     expect(body.season).toEqual({
       seasonId: 1,
       label: null,
-      expansion: null,
+      expansionId: 1,
       achievements: LEGACY_1,
       viciousMounts: [],
-      gear: NO_GEAR,
+      gear: {
+        ...NO_GEAR,
+        gladiatorSets: [answeredGear(7001, [WARRIOR], [1]), answeredGear(7002, [DRUID], [1])],
+        gladiatorWeapons: [answeredGear(7003, [], [1, 5])],
+      },
       provisional: false,
     });
   });
@@ -438,7 +495,7 @@ describe('GET /pve/season-rewards', () => {
         slug: 'season-mn-2',
         name: 'MN Season 2',
         label: 'Midnight Season 2',
-        expansion: 'Midnight',
+        expansionId: 11,
         achievements: [keystone(62446, 'Conqueror', 2), keystone(62447, 'Master', 2)],
         pvpSeasonId: 42,
         provisional: true,
@@ -463,19 +520,19 @@ describe('GET /pve/season-rewards', () => {
         slug: 'season-mn-2',
         name: 'MN Season 2',
         label: 'Midnight Season 2',
-        expansion: 'Midnight',
+        expansionId: 11,
       },
       {
         slug: 'season-mn-1',
         name: 'MN Season 1',
         label: 'Midnight Season 1',
-        expansion: 'Midnight',
+        expansionId: 11,
       },
       {
         slug: 'season-tww-3',
         name: 'TWW Season 3',
         label: 'The War Within Season 3',
-        expansion: 'The War Within',
+        expansionId: 10,
       },
     ]);
   });

@@ -34,6 +34,11 @@ export interface SeasonStateDocument {
   rewardsFetchedAt?: Date;
   /** The titles and mounts its achievements award, read with `rewards`; the same in every region. */
   achievements?: StoredSeasonAchievement[];
+  /**
+   * The expansion, in Blizzard's numbering (1 The Burning Crusade … 11 Midnight), as
+   * `mplus_seasons.expansionId`. Set by Rankwarden after a sweep; absent or null until then.
+   */
+  expansionId?: number | null;
 }
 
 /** A document in Rankwarden's `archive_seasons`: a finished season of one region. */
@@ -52,6 +57,11 @@ export interface ArchiveSeasonDocument {
    * Seasons before 27 have a document for this alone (`unarchivable`, no dates).
    */
   achievements?: StoredSeasonAchievement[];
+  /**
+   * The expansion, in Blizzard's numbering (1 The Burning Crusade … 11 Midnight), as
+   * `mplus_seasons.expansionId`. Set by Rankwarden after a sweep; absent or null until then.
+   */
+  expansionId?: number | null;
   /** `live`: read from Blizzard. `static`: a season Blizzard does not serve, from Rankwarden's data. */
   achievementsSource?: 'live' | 'static';
   unarchivable?: boolean;

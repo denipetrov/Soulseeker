@@ -8,8 +8,8 @@ export interface MplusRewardSeason {
   name: string;
   /** Blizzard's label, from the PvP season that opened with it: "Midnight Season 2". */
   label: string | null;
-  /** The label's expansion, "Midnight"; null with the label. */
-  expansion: string | null;
+  /** The expansion, in Blizzard's numbering (11 Midnight), as `GET /pve/mplus-seasons` has it. */
+  expansionId: number | null;
 }
 
 /** What one Mythic+ season's achievements awarded: titles and mounts. */
