@@ -61,6 +61,9 @@ const EXAMPLE: PvpSeasonRewardsResponse = {
         id: 3002,
         name: 'Vicious Lightbloom Boar',
         faction: 'ALLIANCE',
+        // Blizzard cannot tell this pair's items apart: one of the two is Alliance's.
+        itemId: null,
+        itemCandidateIds: [275432, 275433],
         creatureDisplayId: 144739,
         image: 'https://render.worldofwarcraft.com/us/npcs/zoom/creature-display-144739.jpg',
       },
@@ -68,6 +71,8 @@ const EXAMPLE: PvpSeasonRewardsResponse = {
         id: 3003,
         name: 'Vicious Lightbloom Boar',
         faction: 'HORDE',
+        itemId: null,
+        itemCandidateIds: [275432, 275433],
         creatureDisplayId: 144740,
         image: 'https://render.worldofwarcraft.com/us/npcs/zoom/creature-display-144740.jpg',
       },

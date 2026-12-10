@@ -125,10 +125,16 @@ const seasonState = (region: string, seasonId: number, achievements?: object[]) 
 });
 
 /** Rankwarden's `mounts`: stored Horde first, answered Alliance first. */
-const vicious = (id: number, faction: 'ALLIANCE' | 'HORDE' | null, seasonId: number | null) => ({
+const vicious = (
+  id: number,
+  faction: 'ALLIANCE' | 'HORDE' | null,
+  seasonId: number | null,
+  item: { itemId?: number | null; itemCandidateIds?: number[] } = {},
+) => ({
   id,
   type: 'vicious',
   name: `Vicious ${id}`,
+  ...item,
   faction,
   creatureDisplayId: id * 10,
   image: `https://render.example/${id}.jpg`,
@@ -136,18 +142,28 @@ const vicious = (id: number, faction: 'ALLIANCE' | 'HORDE' | null, seasonId: num
   source: 'live',
   addedAt: new Date('2026-12-01'),
 });
+// 42's pair Blizzard cannot tell apart (candidates stored out of order); 38's
+// items are known, 2501's with stale candidates beside it; 2500 was stored
+// before Rankwarden read items.
 const MOUNTS = [
-  vicious(3003, 'HORDE', 42),
-  vicious(3002, 'ALLIANCE', 42),
+  vicious(3003, 'HORDE', 42, { itemId: null, itemCandidateIds: [30031, 30021] }),
+  vicious(3002, 'ALLIANCE', 42, { itemId: null, itemCandidateIds: [30031, 30021] }),
   vicious(2500, 'ALLIANCE', 38),
-  vicious(2501, 'HORDE', 38),
+  vicious(2501, 'HORDE', 38, { itemId: 25011, itemCandidateIds: [1, 2] }),
   // Sold for a Vicious Saddle: no season's.
   vicious(1000, null, null),
 ];
-const answeredMount = (id: number, faction: string) => ({
+const answeredMount = (
+  id: number,
+  faction: string,
+  itemId: number | null = null,
+  itemCandidateIds: number[] = [],
+) => ({
   id,
   name: `Vicious ${id}`,
   faction,
+  itemId,
+  itemCandidateIds,
   creatureDisplayId: id * 10,
   image: `https://render.example/${id}.jpg`,
 });
@@ -351,7 +367,10 @@ describe('GET /pvp/season-rewards', () => {
         label: 'Venomous',
         expansionId: 11,
         achievements: LIVE_42,
-        viciousMounts: [answeredMount(3002, 'ALLIANCE'), answeredMount(3003, 'HORDE')],
+        viciousMounts: [
+          answeredMount(3002, 'ALLIANCE', null, [30021, 30031]),
+          answeredMount(3003, 'HORDE', null, [30021, 30031]),
+        ],
         gear: GEAR_42,
         provisional: true,
       },
@@ -403,7 +422,7 @@ describe('GET /pvp/season-rewards', () => {
       label: null,
       expansionId: 10,
       achievements: [],
-      viciousMounts: [answeredMount(2500, 'ALLIANCE'), answeredMount(2501, 'HORDE')],
+      viciousMounts: [answeredMount(2500, 'ALLIANCE'), answeredMount(2501, 'HORDE', 25011)],
       gear: NO_GEAR,
       provisional: false,
     });

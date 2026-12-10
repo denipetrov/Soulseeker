@@ -21,11 +21,11 @@ import type {
 
 /**
  * The season list's key in Redis, under the cache prefix; one season's is
- * `pvp:season-rewards:v6:<seasonId>`. `v6`: a Gladiator set or arsenal an Elite
- * one replaces is left out.
+ * `pvp:season-rewards:v7:<seasonId>`. `v7`: Vicious mounts' `itemId` and
+ * `itemCandidateIds`.
  */
-export const PVP_REWARD_SEASONS_CACHE_KEY = 'pvp:season-rewards:v6:seasons';
-const seasonKey = (seasonId: number) => `pvp:season-rewards:v6:${seasonId}`;
+export const PVP_REWARD_SEASONS_CACHE_KEY = 'pvp:season-rewards:v7:seasons';
+const seasonKey = (seasonId: number) => `pvp:season-rewards:v7:${seasonId}`;
 
 /** Alliance first, then Horde, then a mount either side can use. */
 const FACTION_ORDER = { ALLIANCE: 0, HORDE: 1 } as const;
@@ -85,6 +85,11 @@ export function viciousMountsOf(documents: readonly MountDocument[]): PvpVicious
       id: mount.id,
       name: mount.name,
       faction: mount.faction ?? null,
+      itemId: mount.itemId ?? null,
+      // Only where the item is not known: a stored id wins over any candidates.
+      itemCandidateIds: mount.itemId
+        ? []
+        : [...(mount.itemCandidateIds ?? [])].sort((a, b) => a - b),
       creatureDisplayId: mount.creatureDisplayId ?? null,
       image: mount.image ?? null,
     }));
@@ -312,7 +317,16 @@ export class PvpSeasonRewardsService {
         .find(
           { seasonId },
           {
-            projection: { _id: 0, id: 1, name: 1, faction: 1, creatureDisplayId: 1, image: 1 },
+            projection: {
+              _id: 0,
+              id: 1,
+              name: 1,
+              itemId: 1,
+              itemCandidateIds: 1,
+              faction: 1,
+              creatureDisplayId: 1,
+              image: 1,
+            },
             hint: Indexes.MountSeason,
           },
         )

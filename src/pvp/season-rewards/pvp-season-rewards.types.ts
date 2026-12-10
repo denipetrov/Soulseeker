@@ -19,6 +19,19 @@ export interface PvpRewardSeason {
 /** A Vicious mount: one per faction, earned by winning rated games at Combatant or above. */
 export interface PvpViciousMount extends SeasonMount {
   faction: 'ALLIANCE' | 'HORDE' | null;
+  /**
+   * The item that teaches the mount, for a Wowhead link (`/item=<id>`), as a
+   * Gladiator mount's `item.id`. Null where Rankwarden does not know it: then
+   * see `itemCandidateIds`.
+   */
+  itemId: number | null;
+  /**
+   * When `itemId` is null because Blizzard cannot tell a pair's items apart
+   * (same name, no faction on either: every pair since Dragonflight that
+   * Rankwarden placed itself, season 42's included), both items, ascending; one
+   * is the other side's. Empty otherwise.
+   */
+  itemCandidateIds: number[];
 }
 
 /** A class allowed to use a piece of gear, as Blizzard names it. */
@@ -95,6 +108,9 @@ export interface MountDocument {
   id: number;
   type: 'vicious';
   name: string;
+  /** Absent on a mount stored before Rankwarden read items. */
+  itemId?: number | null;
+  itemCandidateIds?: number[];
   faction?: 'ALLIANCE' | 'HORDE' | null;
   creatureDisplayId?: number | null;
   image?: string | null;

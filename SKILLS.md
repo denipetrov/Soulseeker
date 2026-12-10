@@ -1201,8 +1201,11 @@ achievement type and mapper) are in `src/seasons/season-rewards.ts`.
   1 The Burning Crusade … 11 Midnight; the FE maps and translates it): PvP's from
   `archive_seasons` / `season_state` (any region's: Rankwarden sets it after a sweep, so a
   record may lack it), Mythic+'s from `mplus_seasons`. PvP adds `seasonId`, `label`,
-  `viciousMounts` (`{ id, name, faction, creatureDisplayId, image }`, Alliance first; empty
-  before 26) and `gear: { gladiatorSets, eliteSets, gladiatorWeapons, eliteWeapons,
+  `viciousMounts` (`{ id, name, faction, itemId, itemCandidateIds, creatureDisplayId, image }`,
+  Alliance first; empty before 26; `itemId` is the item that teaches it, for a Wowhead link as
+  a Gladiator mount's `item.id`, null where Rankwarden cannot tell a same-named pair's items
+  apart (season 42's Lightbloom Boars): then `itemCandidateIds` holds both, ascending, else
+  `[]`) and `gear: { gladiatorSets, eliteSets, gladiatorWeapons, eliteWeapons,
   gladiatorTabards }`, each a list of `{ itemId, name, classes, seasonIds, description,
   useText, faction }` in class order, then Alliance before Horde (arsenals and tabards, which
   have no classes, by item id). `itemId` is Blizzard's ensemble, arsenal or tabard item, for
@@ -1229,7 +1232,7 @@ achievement type and mapper) are in `src/seasons/season-rewards.ts`.
   newest expansion, then the latest to open).
 - **404** for a season with no achievements, checked against the cached list before any
   read, and when nothing is stored. **400** for a malformed `season` or `includeSeasons`.
-- **Cache.** The list (`pvp:season-rewards:v6:seasons`, `pve:season-rewards:v3:seasons`) and
+- **Cache.** The list (`pvp:season-rewards:v7:seasons`, `pve:season-rewards:v3:seasons`) and
   each season (`…:<seasonId>`, `…:<slug>`) apart, for `SEASON_REWARDS_CACHE_TTL_SECONDS`
   (1 h). One PvP season is ~3–9 KB (season 42 ~6 KB: 13 Elite sets, 1 arsenal, 2 tabards).
 
@@ -1937,7 +1940,7 @@ Raider.io quota); **S** marks a write to Rankwarden through its sync endpoint.
 | `/pve/spec-representation?region=world` | 200, `percent`s sum to ~100 |
 | `/pve/tier-list?region=world` | 200, `minScore` 2000, 40 specs |
 | `/pve/mplus-cutoffs?region=us` | 200 **U**, `populations` and `history` |
-| `/pvp/season-rewards?includeSeasons=true` | 200, season 42 `provisional`, ~14 `achievements` with the Gladiator mount, two `viciousMounts`, 13 Elite sets, 1 Elite arsenal and 2 tabards (no Gladiator sets or arsenal), `label` Venomous, `expansionId` 11; `seasons` 42 → 1 |
+| `/pvp/season-rewards?includeSeasons=true` | 200, season 42 `provisional`, ~14 `achievements` with the Gladiator mount, two `viciousMounts` (`itemId` null, `itemCandidateIds` [275432, 275433]), 13 Elite sets, 1 Elite arsenal and 2 tabards (no Gladiator sets or arsenal), `label` Venomous, `expansionId` 11; `seasons` 42 → 1 |
 | `/pve/season-rewards?includeSeasons=true` | 200 once Rankwarden has read the Mythic+ rewards, `season-mn-2` first |
 
 Send a second identical request to see the cache: the same body, much faster. A
