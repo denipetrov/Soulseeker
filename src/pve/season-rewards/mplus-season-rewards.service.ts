@@ -58,7 +58,9 @@ export class MplusSeasonRewardsService {
     this.ttlSeconds = config.get('SEASON_REWARDS_CACHE_TTL_SECONDS', { infer: true });
   }
 
-  async rewards(query: MplusSeasonRewardsQuery): Promise<MplusSeasonRewardsResponse> {
+  async rewards(
+    query: Pick<MplusSeasonRewardsQuery, 'season' | 'includeSeasons'>,
+  ): Promise<Pick<MplusSeasonRewardsResponse, 'season' | 'seasons'>> {
     const seasons = await this.seasons();
     const slug = query.season ?? seasons[0]?.slug;
 

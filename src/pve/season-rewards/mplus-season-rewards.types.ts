@@ -1,4 +1,5 @@
 import type { SeasonAchievement, StoredSeasonAchievement } from '../../seasons/season-rewards.js';
+import type { RaidRewards, RewardRaid } from './raid-rewards.types.js';
 
 /** One Mythic+ season in the season picker. */
 export interface MplusRewardSeason {
@@ -26,6 +27,10 @@ export interface MplusSeasonRewardsResponse {
   season: MplusSeasonRewards;
   /** With `includeSeasons=true`: every season with rewards, newest first. Null otherwise. */
   seasons: MplusRewardSeason[] | null;
+  /** With `raid`: what that raid awards. Null otherwise. */
+  raid: RaidRewards | null;
+  /** With `includeRaids=true`: every raid with rewards, newest first. Null otherwise. */
+  raids: RewardRaid[] | null;
 }
 
 /** `mplus_seasons`, the fields read here. */

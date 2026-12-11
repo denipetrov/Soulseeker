@@ -1171,8 +1171,8 @@ Raider.io's `mythic-plus/cutoff-analysis/summary` (`RaiderIoMythicPlusApi.getCut
 ### Season rewards (PvP and Mythic+)
 
 `GET /pvp/season-rewards?season=&includeSeasons=` (`src/pvp/season-rewards/`) and
-`GET /pve/season-rewards?season=&includeSeasons=` (`src/pve/season-rewards/`): the titles
-and mounts each season awards, by achievement, as Blizzard describes them. Rankwarden keeps
+`GET /pve/season-rewards?season=&includeSeasons=&raid=&includeRaids=` (`src/pve/season-rewards/`): the titles
+and mounts each season (and, on PvE, each raid) awards, by achievement, as Blizzard describes them. Rankwarden keeps
 them with the seasons themselves; there are no reward collections. Shared pieces (the
 achievement type and mapper) are in `src/seasons/season-rewards.ts`.
 
@@ -1235,6 +1235,24 @@ achievement type and mapper) are in `src/seasons/season-rewards.ts`.
 - **Cache.** The list (`pvp:season-rewards:v7:seasons`, `pve:season-rewards:v3:seasons`) and
   each season (`…:<seasonId>`, `…:<slug>`) apart, for `SEASON_REWARDS_CACHE_TTL_SECONDS`
   (1 h). One PvP season is ~3–9 KB (season 42 ~6 KB: 13 Elite sets, 1 arsenal, 2 tabards).
+- **Raid rewards** (on `/pve/season-rewards`, `RaidRewardsService`). `raid`: a raid slug, as
+  `/pve/raids` has it, or `current`; absent, `raid` is null. `includeRaids=true` adds `raids`
+  (`{ slug, name, shortName, expansionId, icon }`, the catalogue's order, `newestFirst`);
+  otherwise null. Read from `raids.rewards`, which Rankwarden's raid-rewards job writes from
+  Blizzard's Adventure Guide (its §5.18): a raid is listed when it has any achievement, feat
+  or mount (27 of 31 locally; one-boss events such as Kith'ix and Sporefall award nothing).
+  `raid` is the list entry plus `achievements` (the season shape: the end boss's Mythic title,
+  pets, toys; by achievement id), `feats` (`{ achievementId, name, kind:
+  'ahead-of-the-curve' | 'cutting-edge', encounterName }`, by id; one without its id or kind
+  is left out), `mounts` (`{ encounterId, encounterSlug, encounterName, item { id, name },
+  mount | null }`, in the raid's boss order, a drop no boss matched last; `encounterSlug`
+  from the raid's own `encounters`) and `provisional` (`rewards.finalised` not true).
+  `current` is `PveCatalogue.currentRaid` (the open raid with the most bosses) when it is
+  listed, else the newest listed. A re-release (Fated, Awakened) carries its original's
+  rewards, as Rankwarden stores them. The season part still answers first: no Mythic+
+  rewards is a 404 for the whole call. 404 `No rewards for raid <slug>` for an unknown raid
+  or one that awards nothing. Cached apart: `pve:raid-rewards:v1:raids` and
+  `pve:raid-rewards:v1:<slug>`, same TTL. The Venomous Abyss is ~2 KB.
 
 ### PvE Mythic+ compositions
 
@@ -1941,7 +1959,7 @@ Raider.io quota); **S** marks a write to Rankwarden through its sync endpoint.
 | `/pve/tier-list?region=world` | 200, `minScore` 2000, 40 specs |
 | `/pve/mplus-cutoffs?region=us` | 200 **U**, `populations` and `history` |
 | `/pvp/season-rewards?includeSeasons=true` | 200, season 42 `provisional`, ~14 `achievements` with the Gladiator mount, two `viciousMounts` (`itemId` null, `itemCandidateIds` [275432, 275433]), 13 Elite sets, 1 Elite arsenal and 2 tabards (no Gladiator sets or arsenal), `label` Venomous, `expansionId` 11; `seasons` 42 → 1 |
-| `/pve/season-rewards?includeSeasons=true` | 200 once Rankwarden has read the Mythic+ rewards, `season-mn-2` first |
+| `/pve/season-rewards?includeSeasons=true&raid=current&includeRaids=true` | 200 once Rankwarden has read the Mythic+ rewards, `season-mn-2` first; `raid` the-venomous-abyss (Venom's End, AotC and CE, Primeval Skyfriend), 27 `raids` |
 
 Send a second identical request to see the cache: the same body, much faster. A
 `forceRefresh=true` repeated within 5 minutes is ignored. **Never loop the U rows**: each

@@ -162,7 +162,7 @@ Blizzard's id (`classId`, `specId`, `raceId`, `heroTalentId`), the same on PvP a
 | `GET /pve/spec-representation?region=world&dungeonSlug=all&season=current` | Spec shares in a season's best runs |
 | `GET /pve/tier-list?region=world` | Every Mythic+ spec scored 0–100 and ranked S to D |
 | `GET /pve/mplus-cutoffs?region=world&season=current` | Percentile cutoffs, day by day (Raider.io) |
-| `GET /pve/season-rewards?season=season-mn-2&includeSeasons=true` | One Mythic+ season's titles and mounts, by achievement (default: the newest); `includeSeasons=true` adds every season, for a picker |
+| `GET /pve/season-rewards?season=season-mn-2&includeSeasons=true&raid=current&includeRaids=true` | One Mythic+ season's titles and mounts, by achievement (default: the newest); `includeSeasons=true` adds every season, for a picker. `raid` (a slug or `current`) adds what a raid awards: titles and other achievement rewards, Ahead of the Curve and Cutting Edge, boss mounts; `includeRaids=true` adds every raid with rewards |
 
 **News**
 

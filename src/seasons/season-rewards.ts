@@ -57,9 +57,20 @@ export interface SeasonAchievement {
 /** As Rankwarden stores an achievement; every field optional, so a partial one cannot break a page. */
 export type StoredSeasonAchievement = Partial<SeasonAchievement>;
 
+/** A stored mount, the answer's fields only; null for none. */
+export function seasonMountOf(mount: Partial<SeasonMount> | null | undefined): SeasonMount | null {
+  if (!mount || typeof mount.id !== 'number') return null;
+
+  return {
+    id: mount.id,
+    name: mount.name ?? '',
+    creatureDisplayId: mount.creatureDisplayId ?? null,
+    image: mount.image ?? null,
+  };
+}
+
 /** The answer's fields only: anything Rankwarden adds later stays out until it is added here. */
 export function seasonAchievementOf(stored: StoredSeasonAchievement): SeasonAchievement {
-  const mount = stored.mount;
   const item = stored.item;
 
   return {
@@ -67,14 +78,7 @@ export function seasonAchievementOf(stored: StoredSeasonAchievement): SeasonAchi
     name: stored.name ?? '',
     reward: stored.reward ?? null,
     title: stored.title ?? null,
-    mount: mount
-      ? {
-          id: mount.id,
-          name: mount.name,
-          creatureDisplayId: mount.creatureDisplayId ?? null,
-          image: mount.image ?? null,
-        }
-      : null,
+    mount: seasonMountOf(stored.mount),
     item: item ? { id: item.id, name: item.name } : null,
   };
 }

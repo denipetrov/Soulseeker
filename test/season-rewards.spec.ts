@@ -324,6 +324,187 @@ const MPLUS_SEASONS = [
   },
 ];
 
+const OPEN = new Date(Date.UTC(2030, 0, 1));
+const boss = (id: number, slug: string) => ({ id, slug, name: slug.toUpperCase() });
+const feat = (id: number, kind: string, boss: string) => ({
+  achievementId: id,
+  name: `${kind === 'cutting-edge' ? 'Cutting Edge' : 'Ahead of the Curve'}: ${boss}`,
+  kind,
+  encounterName: boss,
+});
+const mountDrop = (encounterId: number | null, itemId: number, mountId: number | null) => ({
+  encounterId,
+  encounterName: `Boss ${encounterId}`,
+  item: { id: itemId, name: `Item ${itemId}` },
+  mount: mountId
+    ? {
+        id: mountId,
+        name: `Mount ${mountId}`,
+        creatureDisplayId: mountId * 10,
+        image: `https://render.example/${mountId}.jpg`,
+        // Rankwarden's own, not answered.
+        source: 'drop',
+      }
+    : null,
+});
+
+/** Rankwarden's `raids`, with `rewards` as its raid-rewards job writes them. */
+const RAIDS = [
+  // The raid in progress: open, the most bosses of its expansion.
+  {
+    id: 16915,
+    slug: 'the-venomous-abyss',
+    name: 'The Venomous Abyss',
+    shortName: 'VA',
+    expansionId: 11,
+    icon: 'inv_va',
+    starts: { us: new Date('2026-08-18') },
+    ends: { us: OPEN, eu: OPEN },
+    encounters: [boss(1, 'sszorak'), boss(2, 'vexis'), boss(3, 'ulatek')],
+    rewards: {
+      status: 'ok',
+      journalInstanceIds: [1320],
+      // Stored out of order.
+      achievements: [achievement(63609, 'No Egg Scramble'), achievement(63476, "Mythic: Ula'tek")],
+      feats: [
+        feat(63651, 'cutting-edge', 'ULATEK'),
+        feat(63650, 'ahead-of-the-curve', 'ULATEK'),
+        // Without its kind: left out.
+        { achievementId: 63652, name: 'Broken' },
+      ],
+      // The end boss's before the second's; one no boss matched; one with no mount.
+      mounts: [mountDrop(3, 9003, 3003), mountDrop(null, 9100, null), mountDrop(2, 9002, 3002)],
+      fetchedAt: new Date('2026-12-11'),
+      finalised: false,
+    },
+  },
+  // Open, newer, one boss, awarding nothing: not listed.
+  {
+    id: 17059,
+    slug: 'the-unbinding-of-kithix',
+    name: "The Unbinding of Kith'ix",
+    shortName: null,
+    expansionId: 11,
+    icon: null,
+    starts: { us: new Date('2026-11-10') },
+    ends: { us: OPEN },
+    encounters: [boss(10, 'kithix')],
+    rewards: {
+      status: 'ok',
+      journalInstanceIds: [1324],
+      achievements: [],
+      feats: [],
+      mounts: [],
+      fetchedAt: new Date('2026-12-11'),
+      finalised: false,
+    },
+  },
+  {
+    id: 16340,
+    slug: 'tier-mn-1',
+    name: 'MN Tier 1 (VS / DR / MQD)',
+    shortName: 'MN1',
+    expansionId: 11,
+    icon: null,
+    starts: { us: new Date('2026-03-03') },
+    ends: { us: new Date('2026-08-11') },
+    encounters: [boss(20, 'averzian')],
+    rewards: {
+      status: 'ok',
+      journalInstanceIds: [1314, 1307, 1308],
+      achievements: [],
+      feats: [feat(62001, 'cutting-edge', 'AVERZIAN')],
+      mounts: [],
+      fetchedAt: new Date('2026-12-11'),
+      finalised: true,
+    },
+  },
+  {
+    id: 14980,
+    slug: 'nerubar-palace',
+    name: 'Nerub-ar Palace',
+    shortName: 'NP',
+    expansionId: 10,
+    icon: 'inv_np',
+    starts: { us: new Date('2024-09-10') },
+    ends: { us: new Date('2025-02-25') },
+    encounters: [boss(30, 'queen-ansurek')],
+    rewards: {
+      status: 'ok',
+      journalInstanceIds: [1273],
+      achievements: [achievement(40244, 'Mythic: Queen Ansurek')],
+      feats: [],
+      mounts: [],
+      fetchedAt: new Date('2026-12-11'),
+      finalised: true,
+    },
+  },
+  // Not read yet: not listed.
+  {
+    id: 15522,
+    slug: 'liberation-of-undermine',
+    name: 'Liberation of Undermine',
+    shortName: 'LOU',
+    expansionId: 10,
+    icon: null,
+    starts: { us: new Date('2025-03-04') },
+    ends: { us: new Date('2025-08-05') },
+    encounters: [boss(40, 'gallywix')],
+  },
+];
+
+const VA = {
+  slug: 'the-venomous-abyss',
+  name: 'The Venomous Abyss',
+  shortName: 'VA',
+  expansionId: 11,
+  icon: 'inv_va',
+};
+const MN1 = {
+  slug: 'tier-mn-1',
+  name: 'MN Tier 1 (VS / DR / MQD)',
+  shortName: 'MN1',
+  expansionId: 11,
+  icon: null,
+};
+const NP = {
+  slug: 'nerubar-palace',
+  name: 'Nerub-ar Palace',
+  shortName: 'NP',
+  expansionId: 10,
+  icon: 'inv_np',
+};
+const answeredDrop = (
+  encounterId: number | null,
+  encounterSlug: string | null,
+  itemId: number,
+  mountId: number | null,
+) => ({
+  encounterId,
+  encounterSlug,
+  encounterName: `Boss ${encounterId}`,
+  item: { id: itemId, name: `Item ${itemId}` },
+  mount: mountId
+    ? {
+        id: mountId,
+        name: `Mount ${mountId}`,
+        creatureDisplayId: mountId * 10,
+        image: `https://render.example/${mountId}.jpg`,
+      }
+    : null,
+});
+const VA_REWARDS = {
+  ...VA,
+  achievements: [achievement(63476, "Mythic: Ula'tek"), achievement(63609, 'No Egg Scramble')],
+  feats: [feat(63650, 'ahead-of-the-curve', 'ULATEK'), feat(63651, 'cutting-edge', 'ULATEK')],
+  mounts: [
+    answeredDrop(2, 'vexis', 9002, 3002),
+    answeredDrop(3, 'ulatek', 9003, 3003),
+    answeredDrop(null, null, 9100, null),
+  ],
+  provisional: true,
+};
+
 async function get(path: string): Promise<{ status: number; body: Json }> {
   const response = await fetch(`${app.url}${path}`, {
     headers: { authorization: `Bearer ${token}` },
@@ -339,6 +520,7 @@ beforeAll(async () => {
   await db.collection('archive_seasons').insertMany(ARCHIVE_SEASONS.map((s) => ({ ...s })));
   await db.collection('season_state').insertMany(SEASON_STATE.map((s) => ({ ...s })));
   await db.collection('mplus_seasons').insertMany(MPLUS_SEASONS.map((s) => ({ ...s })));
+  await db.collection('raids').insertMany(RAIDS.map((r) => ({ ...r })));
   await db.collection('mounts').createIndex({ seasonId: 1, faction: 1 }, { name: 'mount_season' });
   await db.collection('mounts').insertMany(MOUNTS.map((m) => ({ ...m })));
   await db.collection('gear').createIndex({ seasonIds: 1, type: 1 }, { name: 'gear_season' });
@@ -520,7 +702,90 @@ describe('GET /pve/season-rewards', () => {
         provisional: true,
       },
       seasons: null,
+      raid: null,
+      raids: null,
     });
+  });
+
+  it('adds the raid in progress and the raids with rewards, newest first', async () => {
+    const { status, body } = await get('/pve/season-rewards?raid=current&includeRaids=true');
+
+    expect(status).toBe(200);
+    expect(body.season).toMatchObject({ slug: 'season-mn-2' });
+    expect(body.raid).toEqual(VA_REWARDS);
+    expect(body.raids).toEqual([VA, MN1, NP]);
+  });
+
+  it('answers a finished raid by slug, final', async () => {
+    const { status, body } = await get('/pve/season-rewards?season=season-mn-1&raid=tier-mn-1');
+
+    expect(status).toBe(200);
+    expect(body.season).toMatchObject({ slug: 'season-mn-1' });
+    expect(body.raid).toEqual({
+      ...MN1,
+      achievements: [],
+      feats: [feat(62001, 'cutting-edge', 'AVERZIAN')],
+      mounts: [],
+      provisional: false,
+    });
+    expect(body.raids).toBeNull();
+  });
+
+  it('serves a raid from the cache once read', async () => {
+    await get('/pve/season-rewards?raid=nerubar-palace');
+    await db
+      .collection('raids')
+      .updateOne({ slug: 'nerubar-palace' }, { $set: { name: 'Renamed' } });
+
+    try {
+      const { body } = await get('/pve/season-rewards?raid=nerubar-palace&includeRaids=true');
+
+      expect(body.raid).toMatchObject({ name: 'Nerub-ar Palace' });
+      expect(body.raids).toContainEqual(NP);
+    } finally {
+      await db
+        .collection('raids')
+        .updateOne({ slug: 'nerubar-palace' }, { $set: { name: 'Nerub-ar Palace' } });
+    }
+  });
+
+  it.each(['the-unbinding-of-kithix', 'liberation-of-undermine', 'no-such-raid'])(
+    'answers 404 for raid %s, which awards nothing',
+    async (raid) => {
+      const { status, body } = await get(`/pve/season-rewards?raid=${raid}`);
+
+      expect(status).toBe(404);
+      expect(body).toMatchObject({ message: `No rewards for raid ${raid}` });
+    },
+  );
+
+  it.each(['raid=The%20Abyss', 'includeRaids=yes'])('answers 400 for %s', async (query) => {
+    const { status, body } = await get(`/pve/season-rewards?${query}`);
+
+    expect(status).toBe(400);
+    expect(body).toMatchObject({ issues: [{ path: query.split('=')[0] }] });
+  });
+
+  it('takes the newest raid with rewards for current when the raid in progress awards nothing', async () => {
+    const va = await db.collection('raids').findOne({ slug: 'the-venomous-abyss' });
+    await db
+      .collection('raids')
+      .updateOne(
+        { slug: 'the-venomous-abyss' },
+        { $set: { 'rewards.achievements': [], 'rewards.feats': [], 'rewards.mounts': [] } },
+      );
+
+    try {
+      const { status, body } = await get('/pve/season-rewards?raid=current&includeRaids=true');
+
+      expect(status).toBe(200);
+      expect(body.raid).toMatchObject({ slug: 'tier-mn-1' });
+      expect(body.raids).toEqual([MN1, NP]);
+    } finally {
+      await db
+        .collection('raids')
+        .updateOne({ slug: 'the-venomous-abyss' }, { $set: { rewards: va!.rewards } });
+    }
   });
 
   it('lists the seasons with achievements in the catalogue’s order', async () => {
@@ -579,6 +844,7 @@ describe('with no rewards stored', () => {
     await db.collection('archive_seasons').updateMany({}, { $unset: { achievements: '' } });
     await db.collection('season_state').updateMany({}, { $unset: { achievements: '' } });
     await db.collection('mplus_seasons').updateMany({}, { $unset: { rewards: '' } });
+    await db.collection('raids').updateMany({}, { $unset: { rewards: '' } });
     await db.collection('mounts').deleteMany({});
     await db.collection('gear').deleteMany({});
   });

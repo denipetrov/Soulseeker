@@ -32,6 +32,7 @@ import { RaidService } from './raid/raid.service.js';
 import { RaidsController } from './raids/raids.controller.js';
 import { MplusSeasonRewardsController } from './season-rewards/mplus-season-rewards.controller.js';
 import { MplusSeasonRewardsService } from './season-rewards/mplus-season-rewards.service.js';
+import { RaidRewardsService } from './season-rewards/raid-rewards.service.js';
 import { GuildRefs } from './shared/guild-refs.service.js';
 import { MplusSeasonResolver } from './shared/mplus-season.resolver.js';
 
@@ -78,6 +79,7 @@ import { MplusSeasonResolver } from './shared/mplus-season.resolver.js';
     MplusRunService,
     MplusCutoffsService,
     MplusSeasonRewardsService,
+    RaidRewardsService,
   ],
 })
 export class PveModule {}
