@@ -91,6 +91,13 @@ export interface CharacterDocument {
    * and the archive carry none: readers check the character, or the list.
    */
   hidden?: boolean;
+  /**
+   * The player account the character belongs to (Rankwarden's `account_links`,
+   * from Soulseeker's Battle.net logins): an opaque id, safe to show, shared by
+   * the account's characters. Null or absent when linked to none. Indexed,
+   * partially, as `character_account`.
+   */
+  accountId?: string | null;
   profileFetchedAt?: Date;
   specsFetchedAt?: Date;
 }

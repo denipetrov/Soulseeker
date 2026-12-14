@@ -284,6 +284,7 @@ describe('GET /pvp/cutoffs with class and spec', () => {
       race: 'Blood Elf',
       raceId: 10,
       realmName: 'Kazzak',
+      accountId: null,
       talentLoadouts: [
         {
           spec: 'fire',

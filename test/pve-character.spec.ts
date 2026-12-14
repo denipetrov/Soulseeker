@@ -192,9 +192,18 @@ beforeAll(async () => {
     ],
   });
   // Read once and held for a minute by `CurrentSeasons`: set before any lookup.
+  await db.collection('mplus_season_state').insertMany([
+    { region: 'us', season: 'season-mn-2', ended: false },
+    // Alts may be in another region of the same account.
+    { region: 'eu', season: 'season-mn-2', ended: false },
+  ]);
+  // Rankwarden's, as on its side: partial, so only linked characters are in it.
   await db
-    .collection('mplus_season_state')
-    .insertOne({ region: 'us', season: 'season-mn-2', ended: false });
+    .collection('mplus_characters')
+    .createIndex(
+      { accountId: 1 },
+      { name: 'mplus_character_account', partialFilterExpression: { accountId: { $gt: '' } } },
+    );
   await db.collection('mplus_seasons').insertOne({
     slug: 'season-mn-2',
     name: 'MN Season 2',
@@ -404,6 +413,145 @@ describe('GET /pve/character', () => {
       expect((await lookup('&mplusSeasonScore=season-mn-2')).body).not.toHaveProperty(
         'previousMythicScore',
       );
+    });
+  });
+
+  describe('account and alts', () => {
+    const ACCOUNT = 'q7Xk2mP9vR4sT1wY8zB3cD';
+    const character = (
+      region: string,
+      characterName: string,
+      mythicScore: number,
+      extra: Record<string, unknown> = {},
+    ) => ({
+      season: 'season-mn-2',
+      region,
+      key: `${region}/demon-soul/${characterName.toLowerCase()}`,
+      realmSlug: 'demon-soul',
+      realmName: 'Demon Soul',
+      characterName,
+      faction: 'alliance',
+      mythicScore,
+      previousMythicScore: mythicScore - 10,
+      dungeonsCovered: 8,
+      isFullyCovered: true,
+      accountId: ACCOUNT,
+      dungeonRuns: [
+        {
+          dungeon: { id: 9527, name: 'Murder Row', slug: 'murder-row', shortName: 'MR' },
+          keystoneRunId: 77,
+          mythicLevel: 12,
+          score: 300.5,
+          clearTimeMs: 1_800_000,
+          timeRemainingMs: 120_000,
+          numChests: 1,
+          completedAt: new Date('2026-12-12T20:00:00Z'),
+          specId: 65,
+          role: 'healer',
+        },
+      ],
+      profile: { classId: 2, className: 'Paladin', specId: 65, specName: 'Holy', role: 'healer' },
+      ...extra,
+    });
+
+    beforeEach(async () => {
+      await db.collection('mplus_characters').deleteMany({});
+      await db.collection('hidden_entries').deleteMany({});
+    });
+
+    it('names the account, and lists its characters on a current board, in full', async () => {
+      await db.collection('mplus_characters').insertMany([
+        character('us', 'Manongauz', 1700),
+        character('us', 'Tankalt', 2100),
+        character('eu', 'Euroalt', 2900, { faction: null, isFullyCovered: false }),
+        // A past season, another account, a hidden player: none of them.
+        character('us', 'Oldalt', 3000, { season: 'season-mn-1' }),
+        character('us', 'Stranger', 3000, { accountId: 'zzzzzzzzzzzzzzzzzzzzzz' }),
+        character('us', 'Hiddenalt', 3000),
+      ]);
+      await db
+        .collection('hidden_entries')
+        .insertOne({ kind: 'character', key: 'us/demon-soul/hiddenalt' });
+
+      const { body } = await lookup();
+
+      expect(body.accountId).toBe(ACCOUNT);
+      // The page's own character first, then the highest score.
+      expect(body.alts).toEqual([
+        expect.objectContaining({ characterName: 'Manongauz', current: true, mythicScore: 1700 }),
+        {
+          region: 'eu',
+          characterName: 'Euroalt',
+          realmSlug: 'demon-soul',
+          realmName: 'Demon Soul',
+          current: false,
+          faction: null,
+          season: 'season-mn-2',
+          mythicScore: 2900,
+          previousMythicScore: 2890,
+          dungeonsCovered: 8,
+          isFullyCovered: false,
+          profile: {
+            classId: 2,
+            className: 'Paladin',
+            specId: 65,
+            specName: 'Holy',
+            role: 'healer',
+          },
+          dungeonRuns: [
+            {
+              dungeon: { id: 9527, name: 'Murder Row', slug: 'murder-row', shortName: 'MR' },
+              keystoneRunId: 77,
+              mythicLevel: 12,
+              score: 300.5,
+              clearTimeMs: 1_800_000,
+              timeRemainingMs: 120_000,
+              numChests: 1,
+              completedAt: '2026-12-12T20:00:00.000Z',
+              specId: 65,
+              role: 'healer',
+            },
+          ],
+        },
+        expect.objectContaining({ region: 'us', characterName: 'Tankalt', current: false }),
+      ]);
+
+      // Read on every answer: a new link shows on the cached page.
+      await db.collection('mplus_characters').insertOne(character('us', 'Newalt', 2500));
+      const again = await lookup();
+      expect(again.body.alts.map((a: Json) => a.characterName)).toEqual([
+        'Manongauz',
+        'Euroalt',
+        'Newalt',
+        'Tankalt',
+      ]);
+    });
+
+    it('sends no alts for a character linked to no account, or not on the board', async () => {
+      await db
+        .collection('mplus_characters')
+        .insertMany([
+          character('us', 'Manongauz', 1700, { accountId: null }),
+          character('us', 'Tankalt', 2100),
+        ]);
+
+      const linked = await lookup();
+      expect(linked.body.accountId).toBeNull();
+      expect(linked.body).not.toHaveProperty('alts');
+
+      await db.collection('mplus_characters').deleteMany({});
+      const absent = await lookup();
+      expect(absent.body.accountId).toBeNull();
+      expect(absent.body).not.toHaveProperty('alts');
+    });
+
+    it('is not on a widget answer', async () => {
+      await db.collection('mplus_characters').insertOne(character('us', 'Manongauz', 1700));
+
+      const { body } = await lookup('&mplusSeasonScore=season-mn-2');
+
+      expect(body).not.toHaveProperty('accountId');
+      expect(body).not.toHaveProperty('alts');
     });
   });
 

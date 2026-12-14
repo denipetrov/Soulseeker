@@ -81,6 +81,12 @@ export interface MplusCharacterDocument {
    * only; the archive carries none, so readers match the hidden list's `key`.
    */
   hidden?: boolean;
+  /**
+   * The player account the character belongs to, as on `characters`. Null or
+   * absent when linked to none; the archive carries none. Indexed, partially,
+   * as `mplus_character_account`.
+   */
+  accountId?: string | null;
   /** Best run per dungeon, highest score first. */
   dungeonRuns: DungeonRun[];
   updatedAt: Date;

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { BlizzardModule } from '../blizzard/blizzard.module.js';
+import { CharactersModule } from '../characters/characters.module.js';
 import { RankwardenModule } from '../rankwarden/rankwarden.module.js';
 import { PvpCharacterController } from './character/character.controller.js';
 import { CharacterLoader } from './character/character.loader.js';
@@ -27,7 +28,7 @@ import { TierListService } from './tier-list/tier-list.service.js';
  * rewards (mounts and class sets), and character pages from Blizzard.
  */
 @Module({
-  imports: [BlizzardModule, RankwardenModule],
+  imports: [BlizzardModule, RankwardenModule, CharactersModule],
   controllers: [
     LeaderboardController,
     RepresentationController,

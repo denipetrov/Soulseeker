@@ -97,7 +97,7 @@ beforeAll(async () => {
   await db.collection('characters').insertMany([
     pvp('Biba'),
     pvp('Bìbà'),
-    pvp('BIBAZAVR'),
+    { ...pvp('BIBAZAVR'), accountId: 'q7Xk2mP9vR4sT1wY8zB3cD' },
     pvp('Bob'),
     // An old season's copy: never suggested.
     pvp('Bibaold', { seasonId: 41 }),
@@ -158,11 +158,17 @@ describe('GET /search/suggestions', () => {
         raceName: 'Blood Elf',
         raceId: 10,
         faction: 'horde',
+        accountId: 'q7Xk2mP9vR4sT1wY8zB3cD',
       },
     ]);
 
     const fresh = (await suggestions('pvp', 'bibanew')).body.characters[0];
-    expect(fresh).toMatchObject({ characterName: 'Bibanew', className: null, heroTalents: null });
+    expect(fresh).toMatchObject({
+      characterName: 'Bibanew',
+      className: null,
+      heroTalents: null,
+      accountId: null,
+    });
   });
 
   it('returns at most 100 characters', async () => {

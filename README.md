@@ -135,7 +135,7 @@ All need a token except health, `/oidc` and the Battle.net login redirects
 | `GET /pvp/hero-talents?region=world&bracket=3v3&top=50` | Hero talent trees of each spec's top players |
 | `GET /pvp/spec-representation?region=eu&bracket=3v3&rating=2100&date=latest` | Spec shares at a rating on one day; `returnAvailableDates=true` for the calendar (the last 30 days with data) |
 | `GET /pvp/spec-representation/history?region=eu&bracket=shuffle&rating=2100` | The last 31 days of spec shares |
-| `GET /pvp/character?region=us&realmSlug=tichondrius&characterName=Petkick` | One character from Blizzard; syncs ratings to Rankwarden |
+| `GET /pvp/character?region=us&realmSlug=tichondrius&characterName=Petkick` | One character from Blizzard; syncs ratings to Rankwarden. `accountId` and, when linked, `alts` (every PvP character of the account, each with its full standing on every ladder) |
 
 Every PvP board also takes `region=world`: all regions together.
 
@@ -152,7 +152,7 @@ Blizzard's id (`classId`, `specId`, `raceId`, `heroTalentId`), the same on PvP a
 
 | Route | Purpose |
 | --- | --- |
-| `GET /pve/character?region=us&realmSlug=illidan&characterName=Bondd` | One character from Raider.io (whole page, or `raidProgression` / `mplusSeasonScore`); syncs runs |
+| `GET /pve/character?region=us&realmSlug=illidan&characterName=Bondd` | One character from Raider.io (whole page, or `raidProgression` / `mplusSeasonScore`); syncs runs. The whole page has `accountId` and, when linked, `alts` (every Mythic+ character of the account, with score and best runs) |
 | `GET /pve/guild?region=eu&realmSlug=tarren-mill&guildName=Echo` | One guild widget: summary, `showFullRoster`, a raid, or one boss kill |
 | `GET /pve/raids` | Every catalogued raid |
 | `GET /pve/raid?raidSlug=current&region=world&difficulty=mythic` | One raid's top 100 guilds |

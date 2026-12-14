@@ -11,6 +11,7 @@ describe('search mapper', () => {
         region: 'us',
         realmSlug: 'emerald-dream',
         faction: 'ALLIANCE',
+        accountId: 'q7Xk2mP9vR4sT1wY8zB3cD',
         profile: {
           realmName: 'Emerald Dream',
           class: { id: 6, name: 'Death Knight' },
@@ -33,6 +34,7 @@ describe('search mapper', () => {
       raceName: 'Human',
       raceId: 1,
       faction: 'alliance',
+      accountId: 'q7Xk2mP9vR4sT1wY8zB3cD',
     });
   });
 

@@ -103,7 +103,8 @@ export class LeaderboardService {
     if (!current) this.assertArchivedFilters(query);
 
     const key = [
-      'pvp:board',
+      // v2: live entries carry `accountId`.
+      'pvp:board:v2',
       query.region,
       query.seasonId,
       query.bracket,

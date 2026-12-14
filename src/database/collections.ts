@@ -61,6 +61,10 @@ export const Indexes = {
   CharacterSearch: 'character_search',
   /** `{ searchName: 1 }` on `mplus_characters`. */
   MplusCharacterSearch: 'mplus_character_search',
+  /** `{ accountId: 1 }` on `characters`, partial (`accountId: { $gt: '' }`): one account's characters. */
+  CharacterAccount: 'character_account',
+  /** `{ accountId: 1 }` on `mplus_characters`, partial as `character_account`. */
+  MplusCharacterAccount: 'mplus_character_account',
   /** `{ searchName: 1 }` on `guilds`. */
   GuildSearch: 'guild_search',
   /** `{ id: 1 }`, unique, on `forum_posts`: the post, and newest first read backwards. */

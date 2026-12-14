@@ -1,5 +1,5 @@
 import type { Db } from 'mongodb';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { BlizzardBudget } from '../src/common/quota/budgets.js';
 import { CacheService } from '../src/redis/cache.service.js';
@@ -161,13 +161,24 @@ beforeAll(async () => {
   app = await bootTestApp({ env: ENV });
   ({ db, drop } = await openTestDatabase(app.dbName));
 
-  await db.collection('season_state').insertOne({
-    region: 'us',
-    seasonId: 42,
-    name: 'Season 42',
-    startsAt: new Date('2026-08-18T15:00:00Z'),
-    endsAt: null,
-  });
+  await db.collection('season_state').insertMany([
+    {
+      region: 'us',
+      seasonId: 42,
+      name: 'Season 42',
+      startsAt: new Date('2026-08-18T15:00:00Z'),
+      endsAt: null,
+    },
+    // Alts may be in another region of the same account.
+    { region: 'eu', seasonId: 42, name: 'Season 42', startsAt: new Date('2026-08-19T07:00:00Z') },
+  ]);
+  // Rankwarden's, as on its side: partial, so only linked characters are in it.
+  await db
+    .collection('characters')
+    .createIndex(
+      { accountId: 1 },
+      { name: 'character_account', partialFilterExpression: { accountId: { $gt: '' } } },
+    );
   // Rankwarden's record of the character this season: the rank on 3v3 only.
   await db.collection('characters').insertOne({
     seasonId: 42,
@@ -333,6 +344,181 @@ describe('GET /pvp/character', () => {
 
     expect(syncs()).toHaveLength(0);
     expect(body.brackets[0]).toMatchObject({ bracket: '3v3', previousRating: 1999 });
+  });
+
+  describe('account and alts', () => {
+    const ACCOUNT = 'q7Xk2mP9vR4sT1wY8zB3cD';
+    const standing = (rating: number, played: number, previousRating: number | null = null) => ({
+      rank: 500,
+      rating,
+      previousRating,
+      played,
+      won: played - 10,
+      lost: 10,
+      fetchedAt: new Date('2026-10-21T08:00:00Z'),
+    });
+    const alt = (
+      region: string,
+      characterId: number,
+      characterName: string,
+      extra: Record<string, unknown> = {},
+    ) => ({
+      seasonId: 42,
+      region,
+      characterId,
+      characterName,
+      realmSlug: 'demon-soul',
+      faction: 'HORDE',
+      accountId: ACCOUNT,
+      brackets: {
+        'shuffle-priest-discipline': standing(2500, 90, 2480),
+        'shuffle-priest-holy': standing(1700, 30),
+        '2v2': standing(1900, 122),
+        blitz: standing(0, 0),
+      },
+      profile: {
+        class: { id: 5, name: 'Priest' },
+        spec: { id: 256, name: 'Discipline' },
+        heroTalentTree: { id: 18, name: 'Oracle' },
+        race: { id: 8, name: 'Troll' },
+        level: 90,
+        gender: 'FEMALE',
+        realmName: 'Demon Soul',
+        lastLoginAt: new Date('2026-12-08T20:00:00Z'),
+      },
+      ...extra,
+    });
+
+    afterEach(async () => {
+      await db.collection('characters').deleteMany({ characterId: { $ne: 203724421 } });
+      await db
+        .collection('characters')
+        .updateOne({ characterId: 203724421 }, { $unset: { accountId: '' } });
+      await db.collection('hidden_entries').deleteMany({});
+    });
+
+    it('names the account, and lists its characters on a current ladder, in full', async () => {
+      await db
+        .collection('characters')
+        .updateOne({ characterId: 203724421 }, { $set: { accountId: ACCOUNT } });
+      await db.collection('characters').insertMany([
+        alt('us', 1001, 'Healbot'),
+        alt('eu', 1001, 'Euroalt', { brackets: { '3v3': standing(2700, 50) }, profile: undefined }),
+        // A past season, another account, a hidden player: none of them.
+        alt('us', 1002, 'Oldalt', { seasonId: 41 }),
+        alt('us', 1003, 'Stranger', { accountId: 'zzzzzzzzzzzzzzzzzzzzzz' }),
+        alt('us', 1004, 'Hiddenalt'),
+      ]);
+      await db
+        .collection('hidden_entries')
+        .insertOne({ kind: 'character', key: 'us/demon-soul/hiddenalt' });
+
+      const { body } = await lookup();
+
+      expect(body.accountId).toBe(ACCOUNT);
+      // The page's own character first, then the best rating.
+      expect(body.alts.map((a: Json) => [a.characterName, a.region, a.current])).toEqual([
+        ['Manongauz', 'us', true],
+        ['Euroalt', 'eu', false],
+        ['Healbot', 'us', false],
+      ]);
+      expect(body.alts[1]).toEqual({
+        region: 'eu',
+        characterId: 1001,
+        characterName: 'Euroalt',
+        realmSlug: 'demon-soul',
+        realmName: null,
+        current: false,
+        faction: 'horde',
+        level: null,
+        gender: null,
+        class: null,
+        classId: null,
+        spec: null,
+        specId: null,
+        heroTalents: null,
+        heroTalentId: null,
+        race: null,
+        raceId: null,
+        lastLoginAt: null,
+        brackets: [expect.objectContaining({ bracket: '3v3', family: '3v3', rating: 2700 })],
+      });
+      // Every ladder by family, best first within one; a 0 rating is no ladder.
+      const fetchedAt = '2026-10-21T08:00:00.000Z';
+      expect(body.alts[2]).toEqual({
+        region: 'us',
+        characterId: 1001,
+        characterName: 'Healbot',
+        realmSlug: 'demon-soul',
+        realmName: 'Demon Soul',
+        current: false,
+        faction: 'horde',
+        level: 90,
+        gender: 'female',
+        class: 'priest',
+        classId: 5,
+        spec: 'discipline',
+        specId: 256,
+        heroTalents: 'Oracle',
+        heroTalentId: 18,
+        race: 'Troll',
+        raceId: 8,
+        lastLoginAt: '2026-12-08T20:00:00.000Z',
+        brackets: [
+          {
+            bracket: '2v2',
+            family: '2v2',
+            class: null,
+            spec: null,
+            specId: null,
+            rating: 1900,
+            previousRating: null,
+            rank: 500,
+            played: 122,
+            won: 112,
+            lost: 10,
+            fetchedAt,
+          },
+          {
+            bracket: 'shuffle-priest-discipline',
+            family: 'shuffle',
+            class: 'priest',
+            spec: 'discipline',
+            specId: 256,
+            rating: 2500,
+            previousRating: 2480,
+            rank: 500,
+            played: 90,
+            won: 80,
+            lost: 10,
+            fetchedAt,
+          },
+          expect.objectContaining({ bracket: 'shuffle-priest-holy', specId: 257, rating: 1700 }),
+        ],
+      });
+    });
+
+    it('answers an account with no other character with the character alone', async () => {
+      await db
+        .collection('characters')
+        .updateOne({ characterId: 203724421 }, { $set: { accountId: ACCOUNT } });
+
+      const { body } = await lookup();
+
+      expect(body.accountId).toBe(ACCOUNT);
+      expect(body.alts).toEqual([
+        expect.objectContaining({ characterName: 'Manongauz', current: true }),
+      ]);
+    });
+
+    it('sends no alts for a character linked to no account', async () => {
+      await db.collection('characters').insertOne(alt('us', 1001, 'Healbot'));
+
+      const { body } = await lookup();
+
+      expect(body.accountId).toBeNull();
+      expect(body).not.toHaveProperty('alts');
+    });
   });
 
   it('answers at once when Rankwarden is busy, and retries the sync after', async () => {

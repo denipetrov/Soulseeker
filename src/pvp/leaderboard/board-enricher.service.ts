@@ -98,6 +98,7 @@ export class BoardEnricher {
       realmSlug: 1,
       faction: 1,
       profileStatus: 1,
+      accountId: 1,
       ...PROFILE_PROJECTION,
     };
     for (const bracket of new Set(rows.map((row) => row.bracket))) {

@@ -1,3 +1,4 @@
+import type { MplusAlt } from '../../characters/account-alts.service.js';
 import type { RaiderIoRegion } from '../../raiderio/raiderio.constants.js';
 
 /** Raider.io's base profile, sent with every answer whatever was asked. */
@@ -209,6 +210,20 @@ export interface PveCharacterResponse extends Partial<PveRunLists> {
    * character for that season.
    */
   previousMythicScore?: number | null;
+  /**
+   * The whole page only, read from Rankwarden on every answer: the player
+   * account the character is linked to on the region's current Mythic+ board,
+   * opaque and shared by the account's characters. Null when it is on no
+   * current board or linked to no account.
+   */
+  accountId?: string | null;
+  /**
+   * The whole page only, and only when `accountId` is set: every character of
+   * the account on a current Mythic+ board, any region, with its score and best
+   * runs: this one first (`current: true`), then highest score first. Hidden
+   * players left out.
+   */
+  alts?: MplusAlt[];
   /** When the oldest Raider.io part of the answer was fetched. */
   fetchedAt: string;
   /** Served past its freshness because Raider.io could not be asked. */

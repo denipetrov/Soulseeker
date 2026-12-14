@@ -522,6 +522,36 @@ beside it, so the front end keys everything on one id (added 2026-11-19).
   leaderboard profile, runs, compositions and `/pve/spec-representation`, which keep
   Rankwarden's stored ids.
 
+### Account links: `accountId` and `alts`
+
+Rankwarden stamps `accountId` on `characters` and `mplus_characters` from the lists
+Soulseeker sends after a Battle.net login (see §4). It is the opaque HMAC, never the
+Battle.net id, so it is shown as is.
+
+- **`accountId` on every live character row**: `/pvp/leaderboard` and `/pvp/cutoffs`
+  (through `BoardEnricher`), `/pve/mplus-leaderboard`, and `/search/suggestions`. Null
+  when linked to none. Not on archived rows: the archive has no account. Cache keys
+  moved to `pvp:board:v2`, `pve:mplus-board:v2` and `search:v2`.
+- **Character pages**: `accountId`, and `alts` only when it is set (`AccountAlts`,
+  `src/characters/account-alts.service.ts`). Read on every answer, never cached:
+  - `/pvp/character`: `accountId` from the same `character_identity` read as rank and
+    `previousRating`. `alts`: every character of the account in `characters`, in each
+    region's current season, hinted `character_account`, enough for an alts table: profile
+    (class, active spec, hero tree, race, gender, level, `lastLoginAt`) and `brackets`,
+    every ladder with `family`, the spec ladder's `class`/`spec`/`specId`, rating,
+    `previousRating`, rank, played/won/lost (rounds on Shuffle and Blitz spec ladders, as
+    synced) and `fetchedAt`; by family (2v2, 3v3, RBG, Shuffle, Blitz), best first within
+    one; a 0 rating is no ladder.
+  - `/pve/character`, whole page only (as `previousMythicScore`): `accountId` from the
+    character's `mplus_characters` document in the region's current season (null when it
+    is not on the board). `alts`: every character of the account on a current board,
+    hinted `mplus_character_account`, with score, previous score, `dungeonsCovered`,
+    Rankwarden's `profile` and `dungeonRuns`.
+  - Both include the page's own character, first, flagged `current: true` (the front end
+    highlights it); then best rating or score. Hidden players (`hidden` and the hidden
+    list) and past seasons are left out. A failed read is logged and leaves the page
+    without them.
+
 ### PvP leaderboard
 
 `GET /pvp/leaderboard?region=&seasonId=&bracket=[&class=&spec=][&role=&subRole=][&page=&pageSize=]`

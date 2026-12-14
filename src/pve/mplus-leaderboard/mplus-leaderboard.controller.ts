@@ -43,6 +43,7 @@ const EXAMPLE: MplusLeaderboardResponse = {
       mythicScore: 4136.1,
       previousMythicScore: 4121.4,
       isFullyCovered: true,
+      accountId: 'q7Xk2mP9vR4sT1wY8zB3cD',
       profile: {
         classId: 7,
         className: 'Shaman',

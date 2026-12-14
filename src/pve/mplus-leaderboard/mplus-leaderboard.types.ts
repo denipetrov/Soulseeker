@@ -25,6 +25,12 @@ export interface MplusLeaderboardEntry {
    * Rankwarden reads, so the character may rank lower than their real score.
    */
   isFullyCovered: boolean;
+  /**
+   * The player account the character belongs to: opaque, shared by every
+   * character of one account, so rows with the same value are one player's.
+   * Null when linked to no account, and always on an archived season.
+   */
+  accountId: string | null;
   profile: MplusCharacterDocument['profile'];
   /**
    * The best run per dungeon, highest score first, as stored (`completedAt`

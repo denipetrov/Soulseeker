@@ -147,6 +147,7 @@ beforeAll(async () => {
       realmSlug: 'kazzak',
       faction: 'HORDE',
       profileStatus: 'ok',
+      accountId: 'q7Xk2mP9vR4sT1wY8zB3cD',
       brackets: {
         '3v3': { rank: 1, rating: 2600, previousRating: 2550, played: 10, won: 7, lost: 3 },
         'shuffle-mage-fire': { rank: 1, rating: 2450, played: 60, won: 40, lost: 20 },
@@ -253,6 +254,7 @@ describe('GET /pvp/leaderboard — current season', () => {
       race: 'Gnome',
       raceId: 4,
       realmName: 'Kazzak',
+      accountId: 'q7Xk2mP9vR4sT1wY8zB3cD',
       talentLoadouts: [
         {
           spec: 'fire',

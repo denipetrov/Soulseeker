@@ -6,6 +6,7 @@ import { RunKind } from '../../common/logging/run-kind.js';
 import { BudgetSpentException } from '../../common/quota/budget-spent.exception.js';
 import { budgetErrorOf } from '../../common/quota/request-budget.js';
 import { describeError } from '../../common/utils/errors.js';
+import { AccountAlts, type PvpAlt } from '../../characters/account-alts.service.js';
 import type { CharacterDocument } from '../../characters/entities/character.entity.js';
 import type { Env } from '../../config/env.schema.js';
 import { Collections } from '../../database/collections.js';
@@ -58,6 +59,7 @@ export class PvpCharacterService {
     private readonly mongo: MongoService,
     private readonly flights: SharedFlight,
     private readonly hidden: HiddenList,
+    private readonly alts: AccountAlts,
     config: ConfigService<Env, true>,
   ) {
     const ttlSeconds = config.get('PVP_CHARACTER_CACHE_TTL_SECONDS', { infer: true });
@@ -85,16 +87,17 @@ export class PvpCharacterService {
   }
 
   /**
-   * Each ladder's rank and previous rating, as Rankwarden holds them. Blizzard's
-   * per-ladder endpoint has neither, and both move every hour, so they are read
-   * from MongoDB on every answer rather than cached: one indexed lookup by
-   * `character_identity`. A failed read leaves them null instead of failing
-   * the page.
+   * Each ladder's rank and previous rating, and the character's account and
+   * alts, as Rankwarden holds them. Blizzard's per-ladder endpoint has no rank
+   * or previous rating, and all of it moves every hour, so it is read from
+   * MongoDB on every answer rather than cached: one indexed lookup by
+   * `character_identity`, and one by `character_account` for a linked
+   * character. A failed read leaves them null instead of failing the page.
    */
   private async withStandings(response: PvpCharacterResponse): Promise<PvpCharacterResponse> {
-    if (response.seasonId === null || response.brackets.length === 0) return response;
+    if (response.seasonId === null) return response;
 
-    let stored: Pick<CharacterDocument, 'brackets'> | null;
+    let stored: Pick<CharacterDocument, 'brackets' | 'accountId'> | null;
     try {
       stored = await this.mongo.collection<CharacterDocument>(Collections.Characters).findOne(
         {
@@ -105,6 +108,7 @@ export class PvpCharacterService {
         {
           projection: Object.fromEntries([
             ['_id', 0],
+            ['accountId', 1],
             ...response.brackets.flatMap(({ bracket }) => [
               [`brackets.${bracket}.rank`, 1],
               [`brackets.${bracket}.previousRating`, 1],
@@ -117,8 +121,24 @@ export class PvpCharacterService {
       return response;
     }
 
+    const accountId = stored?.accountId ?? null;
+    let alts: PvpAlt[] | undefined;
+    if (accountId) {
+      try {
+        alts = await this.alts.pvp(accountId, {
+          region: response.region,
+          characterId: response.character.id,
+        });
+      } catch (error) {
+        this.logger.warn(`Alts of ${response.character.name} not read: ${describeError(error)}`);
+        alts = [];
+      }
+    }
+
     return {
       ...response,
+      accountId,
+      ...(alts ? { alts } : {}),
       brackets: response.brackets.map((entry) => ({
         ...entry,
         rank: stored?.brackets?.[entry.bracket]?.rank ?? null,

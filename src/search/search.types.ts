@@ -27,6 +27,11 @@ export interface CharacterSuggestion {
   raceId: number | null;
   /** Lowercase: `alliance` or `horde`. */
   faction: string | null;
+  /**
+   * The player account the character is linked to: opaque, shared by the
+   * account's characters. Null when linked to none.
+   */
+  accountId: string | null;
 }
 
 export interface GuildSuggestion {

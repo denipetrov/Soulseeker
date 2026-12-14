@@ -18,6 +18,7 @@ export type BoardCharacter = Pick<
   | 'brackets'
   | 'profileStatus'
   | 'profile'
+  | 'accountId'
 >;
 
 /**
@@ -118,6 +119,7 @@ export function currentEntry(
     race: profile?.race?.name ?? null,
     raceId: profile?.race?.id ?? null,
     realmName: profile?.realmName ?? null,
+    accountId: character?.accountId ?? null,
     talentLoadouts: (profile?.talentLoadouts ?? []).map((loadout) => ({
       spec: slugOf(loadout.spec?.name),
       specId: loadout.spec?.id ?? null,

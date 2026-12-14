@@ -15,6 +15,7 @@ export const PVP_CHARACTER_PROJECTION = {
   'profile.spec': 1,
   'profile.heroTalentTree': 1,
   'profile.race': 1,
+  accountId: 1,
 } as const;
 
 export const MPLUS_CHARACTER_PROJECTION = {
@@ -30,6 +31,7 @@ export const MPLUS_CHARACTER_PROJECTION = {
   'profile.specName': 1,
   'profile.raceId': 1,
   'profile.raceName': 1,
+  accountId: 1,
 } as const;
 
 export const GUILD_PROJECTION = {
@@ -47,7 +49,10 @@ function faction(value: string | null | undefined): string | null {
 }
 
 export function pvpCharacterSuggestion(
-  doc: Pick<CharacterDocument, 'characterName' | 'region' | 'realmSlug' | 'faction' | 'profile'>,
+  doc: Pick<
+    CharacterDocument,
+    'characterName' | 'region' | 'realmSlug' | 'faction' | 'profile' | 'accountId'
+  >,
 ): CharacterSuggestion {
   const profile = doc.profile;
 
@@ -65,13 +70,14 @@ export function pvpCharacterSuggestion(
     raceName: profile?.race?.name ?? null,
     raceId: profile?.race?.id ?? null,
     faction: faction(doc.faction),
+    accountId: doc.accountId ?? null,
   };
 }
 
 export function mplusCharacterSuggestion(
   doc: Pick<
     MplusCharacterDocument,
-    'characterName' | 'region' | 'realmSlug' | 'realmName' | 'faction' | 'profile'
+    'characterName' | 'region' | 'realmSlug' | 'realmName' | 'faction' | 'profile' | 'accountId'
   >,
 ): CharacterSuggestion {
   return {
@@ -88,6 +94,7 @@ export function mplusCharacterSuggestion(
     raceName: doc.profile?.raceName ?? null,
     raceId: doc.profile?.raceId ?? null,
     faction: faction(doc.faction),
+    accountId: doc.accountId ?? null,
   };
 }
 

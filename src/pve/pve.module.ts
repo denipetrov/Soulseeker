@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { BlizzardModule } from '../blizzard/blizzard.module.js';
+import { CharactersModule } from '../characters/characters.module.js';
 import { RaiderIoModule } from '../raiderio/raiderio.module.js';
 import { RankwardenModule } from '../rankwarden/rankwarden.module.js';
 import { SeasonsModule } from '../seasons/seasons.module.js';
@@ -45,7 +46,7 @@ import { MplusSeasonResolver } from './shared/mplus-season.resolver.js';
  * dungeons and affixes; and each Mythic+ season's rewards (titles and mounts).
  */
 @Module({
-  imports: [RaiderIoModule, BlizzardModule, RankwardenModule, SeasonsModule],
+  imports: [RaiderIoModule, BlizzardModule, RankwardenModule, SeasonsModule, CharactersModule],
   controllers: [
     PveCharacterController,
     GuildController,

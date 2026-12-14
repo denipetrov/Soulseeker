@@ -13,6 +13,7 @@ import {
   mplusCharacterKey,
   type MplusCharacterDocument,
 } from '../../characters/entities/mplus-character.entity.js';
+import { AccountAlts, type MplusAlt } from '../../characters/account-alts.service.js';
 import { RunKind } from '../../common/logging/run-kind.js';
 import { BudgetSpentException } from '../../common/quota/budget-spent.exception.js';
 import { budgetErrorOf } from '../../common/quota/request-budget.js';
@@ -90,6 +91,7 @@ export class PveCharacterService {
     private readonly currentSeasons: CurrentSeasons,
     private readonly flights: SharedFlight,
     private readonly hidden: HiddenList,
+    private readonly alts: AccountAlts,
     config: ConfigService<Env, true>,
   ) {
     const ttlSeconds = config.get('PVE_CHARACTER_CACHE_TTL_SECONDS', { infer: true });
@@ -108,6 +110,36 @@ export class PveCharacterService {
 
     await this.assertKnownSlugs(query);
 
+    // The whole page also names the account and its alts, read alongside the page.
+    if (query.raidProgression || query.mplusSeasonScore) return this.page(query);
+    const [page, account] = await Promise.all([this.page(query), this.account(query)]);
+
+    return {
+      ...page,
+      accountId: account.accountId,
+      ...(account.alts ? { alts: account.alts } : {}),
+    };
+  }
+
+  /**
+   * The character's account on the region's current Mythic+ board, and its
+   * alts. Read on every answer, never cached; a failed read is no account.
+   */
+  private async account(
+    query: PveCharacterQuery,
+  ): Promise<{ accountId: string | null; alts: MplusAlt[] | null }> {
+    try {
+      return await this.alts.mplus(query.region, query.realmSlug, query.characterName);
+    } catch (error) {
+      this.logger.warn(
+        `Account of ${query.region}/${query.realmSlug}/${query.characterName} not read: ` +
+          describeError(error),
+      );
+      return { accountId: null, alts: null };
+    }
+  }
+
+  private async page(query: PveCharacterQuery): Promise<PveCharacterResponse> {
     const id = `${query.region}:${query.realmSlug}:${query.characterName}`;
     const keys: Partial<Record<PartName, string>> = {};
     if (query.raidProgression) keys.raid = `pve:character:${id}:raid:${query.raidProgression}`;

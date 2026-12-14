@@ -265,6 +265,8 @@ export function responseOf(
     highestRatings: core.highestRatings ?? null,
     equipment: localized.equipment,
     pvpHistory: core.pvpHistory,
+    // Read from Rankwarden on every answer, after this.
+    accountId: null,
     fetchedAt: core.fetchedAt < localized.fetchedAt ? core.fetchedAt : localized.fetchedAt,
     stale,
   };

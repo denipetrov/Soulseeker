@@ -28,6 +28,7 @@ const PROJECTION = {
   isFullyCovered: 1,
   profile: 1,
   dungeonRuns: 1,
+  accountId: 1,
 } as const;
 
 type Row = Pick<
@@ -37,6 +38,7 @@ type Row = Pick<
   | 'realmSlug'
   | 'region'
   | 'faction'
+  | 'accountId'
   | 'mythicScore'
   | 'previousMythicScore'
   | 'isFullyCovered'
@@ -84,7 +86,8 @@ export class MplusLeaderboardService {
     const { slug: season, live } = await this.seasons.resolve(query.region, query.season);
 
     const key = [
-      'pve:mplus-board',
+      // v2: entries carry `accountId`.
+      'pve:mplus-board:v2',
       query.region,
       season,
       query.class ?? '-',
@@ -186,6 +189,7 @@ function entry(row: Row, rank: number): MplusLeaderboardEntry {
     mythicScore: row.mythicScore,
     previousMythicScore: row.previousMythicScore ?? null,
     isFullyCovered: row.isFullyCovered ?? false,
+    accountId: row.accountId ?? null,
     profile: row.profile,
     dungeonRuns: (row.dungeonRuns ?? []).map((run) => ({
       ...run,
