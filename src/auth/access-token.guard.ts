@@ -1,4 +1,5 @@
 import {
+  ForbiddenException,
   Inject,
   Injectable,
   UnauthorizedException,
@@ -14,10 +15,11 @@ import type { Env } from '../config/env.schema.js';
 import { API_READ_SCOPE, SIGNING_ALG, SIGNING_KEYS } from './auth.constants.js';
 import type { SigningKeys } from './oidc/signing-keys.js';
 import { IS_PUBLIC } from './public.decorator.js';
+import { REQUIRED_SCOPES } from './require-scopes.decorator.js';
 
 /** What a verified access token says, attached to the request as `req.auth`. */
 export interface AuthContext {
-  /** `anon:<uuid>` today. */
+  /** `anon:<uuid>`, or `bnet:<id>` for a Battle.net login. */
   subject: string;
   scopes: Set<string>;
   tokenId: string | undefined;
@@ -27,7 +29,8 @@ export type AuthenticatedRequest = Request & { auth?: AuthContext };
 
 /**
  * Every route needs an access token issued by this service's authorization
- * server, for this API, unexpired, with `api:read`.
+ * server, for this API, unexpired, with `api:read`; a route marked
+ * `@RequireScopes` also needs those (403 `insufficient_scope` without).
  *
  * Verified locally against the public keys: no call to the token endpoint, no
  * Redis read, so it costs a signature check per request and survives a Redis
@@ -82,10 +85,26 @@ export class AccessTokenGuard implements CanActivate {
       }
 
       req.auth = { subject: payload.sub, scopes, tokenId: payload.jti };
-      return true;
     } catch {
       return this.refuse(res, 'invalid_token', 'access token invalid or expired');
     }
+
+    const required =
+      this.reflector.getAllAndOverride<string[] | undefined>(REQUIRED_SCOPES, [
+        context.getHandler(),
+        context.getClass(),
+      ]) ?? [];
+    const missing = required.filter((scope) => !req.auth!.scopes.has(scope));
+    if (missing.length > 0) {
+      const description = `${missing.join(' ')} required`;
+      res.setHeader(
+        'WWW-Authenticate',
+        `Bearer error="insufficient_scope", error_description="${description}", scope="${required.join(' ')}"`,
+      );
+      throw new ForbiddenException({ error: 'insufficient_scope', error_description: description });
+    }
+
+    return true;
   }
 
   private refuse(res: Response, error: string, description: string): never {

@@ -35,6 +35,12 @@ export interface BlizzardGetOptions {
    * every name in every language.
    */
   locale?: string | null;
+  /**
+   * A logged-in user's own Blizzard token, in place of this service's
+   * client-credentials one: for the account-level Profile API
+   * (`profile/user/wow`). Charged to the budget all the same.
+   */
+  userToken?: string;
 }
 
 /**
@@ -78,7 +84,8 @@ export class BlizzardHttpService {
             // counts retries against the quota exactly like first attempts.
             await this.budget.acquire();
 
-            const token = await this.tokens.getAccessToken();
+            const userToken = (options.context as { userToken?: string }).userToken;
+            const token = userToken ?? (await this.tokens.getAccessToken());
             options.headers.authorization = `Bearer ${token}`;
           },
         ],
@@ -111,6 +118,7 @@ export class BlizzardHttpService {
             ...(options.locale === null ? {} : { locale: options.locale ?? this.locale }),
             ...options.searchParams,
           },
+          context: { userToken: options.userToken },
         })
         .json<unknown>();
 
@@ -131,7 +139,10 @@ export class BlizzardHttpService {
         // A 404 is Blizzard answering: the character was renamed, moved or
         // deleted. Recording it as a failure would report an outage every
         // time someone searched for a name that does not exist.
-        if (status === 404) {
+        // With a user's token, 401 (expired) and 403 (no WoW account in this
+        // region) are Blizzard answering about the user, not failing.
+        const userAnswer = options.userToken !== undefined && (status === 401 || status === 403);
+        if (status === 404 || userAnswer) {
           this.health.recordSuccess(UpstreamProvider.Blizzard, region, Date.now() - startedAt);
         } else {
           this.health.recordFailure(

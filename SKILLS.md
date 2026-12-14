@@ -211,19 +211,91 @@ replicas at once cost twice the budget and was synced to Rankwarden twice, which
 - **Storage.** `oidc-redis.adapter.ts` keeps everything under `<prefix>oidc:*`, with the
   provider's TTLs, and a per-grant index of keys so a revocation removes them all.
 - **API guard.** `AccessTokenGuard` verifies locally with `jose` against the public JWKS
-  (issuer, audience, `ES256`, `at+jwt`, scope `api:read`) and sets `req.auth`. It makes
-  no network or Redis call. The trade-off is that a revoked session's access token works
+  (issuer, audience, `ES256`, `at+jwt`, scope `api:read`) and sets `req.auth`. A route
+  marked `@RequireScopes(...)` also needs those scopes: without them, 403
+  `insufficient_scope` with `WWW-Authenticate: Bearer error="insufficient_scope"`. The
+  guard makes no network or Redis call. The trade-off is that a revoked session's access token works
   until it expires, at most 10 minutes.
 - **Keys.** `OIDC_JWKS` holds the private JWK set (required in production). Without it,
   development generates a key per process. To rotate without logging anyone out, put
   the new key first and keep the old one until the longest refresh token has expired.
-- **Battle.net login (later).**
-  1. Add `authorization_code` (PKCE is already required) to the client, with
-     `redirect_uris` and `response_types: ['code']`.
-  2. Add an interaction that redirects to Battle.net OAuth and maps the user to
-     `bnet:<id>` in `AccountService.find`.
-  3. Leave the guard alone. If an anonymous session should carry over to the account,
-     do it in the interaction.
+- **Battle.net login** (`src/auth/bnet/`). The client also has `authorization_code` with PKCE,
+  `response_types: ['code']` and `redirect_uris` from `OIDC_REDIRECT_URIS` (exact).
+  - The flow:
+    1. `/oidc/auth` sends the browser to the interaction, `/auth/bnet/login/:uid`
+       (`interactions.url`).
+    2. `BattleNetLoginController.start` keeps a nonce for the uid in Redis
+       (`<prefix>bnet:login:<uid>`, 1 h). It redirects to `{BNET_OAUTH_BASE_URL}/authorize`
+       with `scope=openid wow.profile`, `redirect_uri=BNET_REDIRECT_URI` and
+       `state=<uid>.<nonce>`.
+    3. `/auth/bnet/callback` finds the interaction by the uid in `state`, not by cookie:
+       the interaction cookie is scoped to step 2's path. It spends the nonce (`GETDEL`,
+       compared in constant time). It exchanges the code at `/token` (HTTP Basic with
+       `BLIZZARD_CLIENT_ID`/`SECRET`) and reads `/userinfo`.
+    4. It finishes the interaction with login `bnet:<id>` and a new Grant: `openid` plus
+       `api:read account` on the API resource. Consent is implicit. The browser then
+       resumes at `/oidc/auth/<uid>`, which needs its own resume cookie, and goes on to
+       the front end's callback with the code.
+  - **Errors** finish the interaction with an OAuth error, which the front end receives on
+    its callback: cancelled or refused at Battle.net, or a nonce mismatch, give
+    `access_denied`; a failed exchange gives `server_error`. A `state` naming no live
+    interaction is a plain 400 JSON: there is no client to send it to.
+  - **Every login goes to Battle.net** (`alwaysLogin` in the provider's interaction
+    policy). A session cookie left from an earlier login would otherwise skip it, and no
+    fresh Blizzard token would be stored.
+  - **Account switch.** When the browser's session belongs to another account, the
+    callback destroys that session (`dropOtherAccountSession`). Otherwise oidc-provider
+    would show its own "log out first?" page.
+  - **Token lifetime.** `expiresWithSession: () => false`: tokens live by their grant, not
+    by the browser's session. oidc-provider's default ties code-flow tokens to the session.
+  - **Scopes.** The token's scope is `api:read account`; `openid` only shapes the ID token,
+    which the front end ignores. The anonymous grant never gets `account`.
+  - **Storage.** `BattleNetAccounts` keeps, in Redis (`<prefix>bnet:account:<id>`, TTL
+    `OIDC_SESSION_MAX_SECONDS` from the latest login): the BattleTag, the user's Blizzard
+    token (24 h, no refresh token) and the last character list. `AccountService.find`
+    needs none of it: a `bnet:<digits>` subject is a valid account, so a logout on one
+    device does not break another device's refresh.
+  - **Logout.** Revoking the refresh token fires `grant.revoked`. The provider factory's
+    `onAccountLogout` then deletes the account's Redis record, tested in
+    `test/bnet-login.spec.ts`.
+  - **`GET /session`** adds `battletag` for a `bnet:` subject while the record exists.
+  - **`GET /me/characters`** (`AccountCharactersService`; `@RequireScopes('account')`):
+    - It reads `profile/user/wow` with the user's token, through `BlizzardHttpService`'s
+      `userToken` option (still charged to the budget), for us, eu, kr and tw in parallel.
+    - A 403 or 404 is "no WoW account in that region". With a user token, 401 and 403
+      count as Blizzard answering, not failing, for health.
+    - Characters come back highest level first, then by name. `class` is the slug from
+      `playable_class.id`; `faction` and `gender` are lowercase.
+    - The list is kept for `BNET_CHARACTERS_CACHE_SECONDS` (600).
+    - With the token expired, or any region failing, the answer is the last list with
+      `stale: true`, or `[]` with `fetchedAt: null` if there was never one.
+    - The login callback reads the list in the background, so the first request is
+      usually a cache hit.
+    - Each answer crosses the list with Rankwarden (`AccountStandings`, two indexed
+      reads, never cached): `pvp` from `characters` in the region's current season
+      (region + Blizzard id; every ladder with rating, `previousRating`, rank and record,
+      highest first), `mplus` from `mplus_characters` in the current season (region +
+      realm + name; score, `previousMythicScore`, best run per dungeon). Each null where
+      absent. `accessible: false` when both are null or the player is hidden: the front
+      end links nowhere for it.
+  - **Account links in Rankwarden.** Every complete fresh list is sent, in the
+    background, to Rankwarden's `POST /accounts/characters`
+    (`RankwardenSyncClient.linkAccountCharacters`): `{ accountId, characters: [{ region,
+    realmSlug, name, characterId }] }`. The list replaces the last one.
+    - `accountId` is opaque: `accountLinkIdOf` (`src/auth/bnet/account-link-id.ts`),
+      HMAC-SHA256 of `bnet:<id>` under `ACCOUNT_LINK_SECRET`, base64url, 22 characters.
+      The leaderboards may show it to group a player's characters; the Battle.net id
+      never leaves Soulseeker. The user's own routes keep the real id (`subject`).
+    - Never rotate `ACCOUNT_LINK_SECRET`; `create-secrets.sh` generates it once and keeps
+      it. Required in production; empty elsewhere sends no links (a warning per list).
+    - A list missing a failed region is never sent, since it would unlink that region.
+    - Rankwarden keeps the links in `account_links` and stamps `accountId` on
+      `characters` (by region + `characterId`) and `mplus_characters` (by region + realm
+      + name). Its body schema (`src/account-link/dto/account-characters.dto.ts` there) is
+      kept identical to `src/rankwarden/dto/account-characters.dto.ts`: a 400 means they
+      have drifted.
+  - **Not done.** China, moving an anonymous session over to the account, and any stored
+    user data.
 - **What it does not do.** A public client cannot keep a secret, so anonymous tokens
   slow scraping and make it traceable per session; they do not prevent it. The
   per-IP and per-session limits and Turnstile are what set the cost.
@@ -1788,8 +1860,8 @@ make scraping harder.
 
 All variables are validated at start; `npm run config:check` runs the same validation
 without starting. `.env.example` documents each one. Production refuses to start
-without `OIDC_JWKS`, without `OIDC_COOKIE_KEYS`, or with an `http://` issuer. Endpoint
-paths are configuration (`BLIZZARD_PATH_*`, `RAIDERIO_PATH_*`) with checked
+without `OIDC_JWKS`, without `OIDC_COOKIE_KEYS`, without `ACCOUNT_LINK_SECRET`, or with
+an `http://` issuer. Endpoint paths are configuration (`BLIZZARD_PATH_*`, `RAIDERIO_PATH_*`) with checked
 placeholders, as in Rankwarden.
 
 ## 12. Test suite
@@ -1869,6 +1941,7 @@ Each endpoint has one integration file:
 | Endpoint | File |
 | --- | --- |
 | `/oidc/*`, `/session`, guards | `test/auth.spec.ts` |
+| Battle.net login, `/me/characters`, account links | `test/bnet-login.spec.ts` |
 | budgets across replicas | `test/budgets.spec.ts` |
 | compression | `test/compression.spec.ts` |
 | Swagger | `test/docs.spec.ts` |
@@ -1927,6 +2000,7 @@ Raider.io quota); **S** marks a write to Rankwarden through its sync endpoint.
 | --- | --- |
 | `/health/ready` (no token) | 200, `status` `ok` or `degraded`, `mongo` and `redis` `ok` |
 | `/session` | 200, `subject` starts `anon:`, `scopes` `["api:read"]` |
+| `/me/characters` (anonymous token) | 403, `WWW-Authenticate: Bearer error="insufficient_scope"` |
 | `/search/suggestions?type=pvp&q=pe` | 200, `characters` ≤ 100, `guilds` `[]` |
 | `/search/suggestions?type=pve&q=ec` | 200, `characters` and `guilds` |
 | `/pvp/seasons` | 200, 16 seasons (42 → 27), 42 `current` with four regions, `endsAt: null` |

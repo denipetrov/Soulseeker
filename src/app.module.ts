@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { AuthModule } from './auth/auth.module.js';
+import { BattleNetModule } from './auth/bnet/bnet.module.js';
 import { CharactersModule } from './characters/characters.module.js';
 import { CommonModule } from './common/common.module.js';
 import { AppConfigModule } from './config/config.module.js';
@@ -22,6 +23,7 @@ import { TwitchModule } from './twitch/twitch.module.js';
     RedisModule,
     CommonModule,
     AuthModule,
+    BattleNetModule,
     HiddenModule,
     CharactersModule,
     SearchModule,

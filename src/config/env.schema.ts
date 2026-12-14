@@ -371,8 +371,49 @@ export const envSchema = z.object({
    * A refresh rotates the token but not the grant behind it.
    */
   OIDC_SESSION_MAX_SECONDS: positiveInt(2_592_000),
+  /**
+   * Where the authorization server may send a logged-in browser back to: the
+   * front end's `/auth/callback`, compared exactly. Comma-separated.
+   */
+  OIDC_REDIRECT_URIS: z
+    .string()
+    .default('http://localhost:5173/auth/callback')
+    .transform((value, ctx) => {
+      const uris = split(value);
+      for (const uri of uris) {
+        if (!z.url({ protocol: /^https?$/ }).safeParse(uri).success) {
+          ctx.addIssue({ code: 'custom', message: `"${uri}" is not an http(s) URL` });
+          return z.NEVER;
+        }
+      }
+      return uris;
+    }),
   /** Browser origins allowed to call the API and to obtain tokens. */
   CORS_ORIGINS: originCsv,
+
+  // Battle.net login: the same Blizzard client as the API calls, on its OAuth host.
+  /** Battle.net's OAuth host: `/authorize`, `/token` and `/userinfo` (not China's). */
+  BNET_OAUTH_BASE_URL: baseUrl('https://oauth.battle.net'),
+  /**
+   * Where Battle.net sends the browser back: this service's
+   * `/auth/bnet/callback`, exactly as registered on the Blizzard client.
+   */
+  BNET_REDIRECT_URI: z
+    .url({ protocol: /^https?$/ })
+    .default('http://localhost:3001/auth/bnet/callback'),
+  /** How long a logged-in user's character list is served before Blizzard is asked again. */
+  BNET_CHARACTERS_CACHE_SECONDS: positiveInt(600),
+  /**
+   * Turns a Battle.net account id into the opaque `accountId` Rankwarden
+   * stores and the leaderboards may show (HMAC-SHA256). A secret, at least 32
+   * characters. Never rotate it: every stored link would point at ids no
+   * login produces any more. Empty (outside production only) sends no links.
+   */
+  ACCOUNT_LINK_SECRET: z
+    .string()
+    .trim()
+    .default('')
+    .refine((key) => key === '' || key.length >= 32, 'must be at least 32 characters, or empty'),
 
   // Anti-scraping on token issuance.
   TURNSTILE_ENABLED: flag('false'),
@@ -523,11 +564,35 @@ const validatedEnvSchema = envSchema.superRefine((env, ctx) => {
       });
     }
 
+    if (env.ACCOUNT_LINK_SECRET === '') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ACCOUNT_LINK_SECRET'],
+        message: 'is required in production',
+      });
+    }
+
     if (!env.OIDC_ISSUER.startsWith('https://')) {
       ctx.addIssue({
         code: 'custom',
         path: ['OIDC_ISSUER'],
         message: 'must be https in production',
+      });
+    }
+
+    if (!env.BNET_REDIRECT_URI.startsWith('https://')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['BNET_REDIRECT_URI'],
+        message: 'must be https in production',
+      });
+    }
+
+    if (env.OIDC_REDIRECT_URIS.some((uri) => !uri.startsWith('https://'))) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['OIDC_REDIRECT_URIS'],
+        message: 'must all be https in production',
       });
     }
   }

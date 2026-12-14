@@ -32,9 +32,9 @@ describe('validateEnv', () => {
     );
   });
 
-  it('refuses production without signing keys, cookie keys or https', () => {
+  it('refuses production without signing keys, cookie keys, link secret or https', () => {
     expect(() => validateEnv({ ...REQUIRED, NODE_ENV: 'production' })).toThrow(
-      /OIDC_JWKS[\s\S]*OIDC_COOKIE_KEYS[\s\S]*OIDC_ISSUER: must be https/,
+      /OIDC_JWKS[\s\S]*OIDC_COOKIE_KEYS[\s\S]*ACCOUNT_LINK_SECRET: is required[\s\S]*OIDC_ISSUER: must be https[\s\S]*BNET_REDIRECT_URI: must be https[\s\S]*OIDC_REDIRECT_URIS: must all be https/,
     );
   });
 
@@ -44,11 +44,27 @@ describe('validateEnv', () => {
       NODE_ENV: 'production',
       OIDC_JWKS: PRODUCTION_KEYS,
       OIDC_COOKIE_KEYS: 'a,b',
+      ACCOUNT_LINK_SECRET: 'x'.repeat(32),
       OIDC_ISSUER: 'https://api.example.com/oidc',
+      OIDC_REDIRECT_URIS: 'https://example.com/auth/callback',
+      BNET_REDIRECT_URI: 'https://api.example.com/auth/bnet/callback',
     });
 
     expect(env.OIDC_JWKS?.keys).toHaveLength(1);
     expect(env.OIDC_COOKIE_KEYS).toEqual(['a', 'b']);
+    expect(env.OIDC_REDIRECT_URIS).toEqual(['https://example.com/auth/callback']);
+  });
+
+  it('refuses an account link secret under 32 characters', () => {
+    expect(() => validateEnv({ ...REQUIRED, ACCOUNT_LINK_SECRET: 'short' })).toThrow(
+      /ACCOUNT_LINK_SECRET: must be at least 32 characters/,
+    );
+  });
+
+  it('refuses a front-end redirect URI that is not a URL', () => {
+    expect(() =>
+      validateEnv({ ...REQUIRED, OIDC_REDIRECT_URIS: 'http://localhost:5173/auth/callback,nope' }),
+    ).toThrow(/OIDC_REDIRECT_URIS: "nope" is not an http\(s\) URL/);
   });
 
   it('refuses a key set without private keys', () => {

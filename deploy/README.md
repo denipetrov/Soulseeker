@@ -55,6 +55,7 @@ idempotent:
 | | `REDIS_URL` | built from `redis-auth` |
 | | `OIDC_JWKS`, `OIDC_COOKIE_KEYS` | generated once, then kept |
 | | `ADMIN_API_KEY` | for `POST /admin/hidden`: from the environment, else kept, else generated once |
+| | `ACCOUNT_LINK_SECRET` | derives the opaque account ids stored in Rankwarden: from the environment, else kept, else generated once. Never replace it |
 | | `TURNSTILE_SECRET` | environment, optional |
 | `ghcr` | `.dockerconfigjson` | `GHCR_USERNAME`, `GHCR_TOKEN` |
 

@@ -8,6 +8,10 @@ import type { ZodType } from 'zod';
 import { UpstreamProvider } from '../common/health/upstream-provider.js';
 import { describeError } from '../common/utils/errors.js';
 import type { Env } from '../config/env.schema.js';
+import {
+  accountCharactersSchema,
+  type AccountCharactersInput,
+} from './dto/account-characters.dto.js';
 import { characterSyncSchema, type CharacterSyncInput } from './dto/character-sync.dto.js';
 import { setHiddenSchema, type SetHiddenInput } from './dto/set-hidden.dto.js';
 import {
@@ -36,6 +40,7 @@ const Endpoint = {
   Pvp: 'characters/sync',
   Mplus: 'mplus/characters/sync',
   Hidden: 'hidden',
+  AccountCharacters: 'accounts/characters',
 } as const;
 type Endpoint = (typeof Endpoint)[keyof typeof Endpoint];
 
@@ -60,7 +65,7 @@ export interface PushOptions {
  * `base × (2^limit − 1)` ms, which is far longer than a person should wait.
  *
  * Rankwarden has no authentication of its own: its NetworkPolicy admits the
- * `backend` namespace, which is where this service runs.
+ * `soulseeker` namespace, which is where this service runs.
  */
 @Injectable()
 export class RankwardenSyncClient {
@@ -104,6 +109,16 @@ export class RankwardenSyncClient {
    */
   setHidden(input: SetHiddenInput): Promise<SyncOutcome> {
     return this.push(Endpoint.Hidden, setHiddenSchema, input, { retries: 0 });
+  }
+
+  /**
+   * Tells Rankwarden which characters belong to a Battle.net account
+   * (`POST /accounts/characters`), so it can stamp `accountId` on them in
+   * `characters` and `mplus_characters`. The whole list each time: it replaces
+   * the last one. A 409 is retried as the other pushes are.
+   */
+  linkAccountCharacters(input: AccountCharactersInput): Promise<SyncOutcome> {
+    return this.push(Endpoint.AccountCharacters, accountCharactersSchema, input, {});
   }
 
   private async push<T>(

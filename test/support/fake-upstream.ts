@@ -6,6 +6,8 @@ export interface RecordedRequest {
   path: string;
   query: URLSearchParams;
   body: unknown;
+  /** Lowercased names, as Node gives them. */
+  headers: Record<string, string | string[] | undefined>;
 }
 
 export interface FakeResponse {
@@ -98,5 +100,11 @@ async function record(req: IncomingMessage): Promise<RecordedRequest> {
     // Not JSON; kept as text.
   }
 
-  return { method: req.method ?? 'GET', path: url.pathname, query: url.searchParams, body };
+  return {
+    method: req.method ?? 'GET',
+    path: url.pathname,
+    query: url.searchParams,
+    body,
+    headers: req.headers,
+  };
 }

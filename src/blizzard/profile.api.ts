@@ -39,6 +39,13 @@ import {
 } from './schemas/character-statistics.schema.js';
 import { pvpBracketSchema, type PvpBracketPayload } from './schemas/pvp-bracket.schema.js';
 import { pvpSummarySchema, type PvpSummaryPayload } from './schemas/pvp-summary.schema.js';
+import {
+  accountProfileSchema,
+  type AccountProfilePayload,
+} from './schemas/account-profile.schema.js';
+
+/** The account-level Profile API: a logged-in user's characters, with their own token. */
+const ACCOUNT_PROFILE_PATH = 'profile/user/wow';
 
 /**
  * Typed access to the per-character Profile API endpoints.
@@ -244,6 +251,32 @@ export class ProfileApi {
       characterRaidEncountersSchema.parse,
       locale,
     );
+  }
+
+  /**
+   * The logged-in user's WoW accounts and characters in one region, read with
+   * their own Blizzard token, in English. Null when they have no WoW account
+   * there (Blizzard's 403 or 404). A 401 (the token expired or was revoked)
+   * throws, as every other failure does.
+   */
+  async accountProfile(region: Region, userToken: string): Promise<AccountProfilePayload | null> {
+    try {
+      return accountProfileSchema.parse(
+        await this.http.get(region, ACCOUNT_PROFILE_PATH, {
+          namespace: 'profile',
+          locale: 'en_US',
+          userToken,
+        }),
+      );
+    } catch (error) {
+      if (
+        error instanceof BlizzardApiError &&
+        (error.statusCode === 403 || error.statusCode === 404)
+      ) {
+        return null;
+      }
+      throw error;
+    }
   }
 
   private async fetch<T>(

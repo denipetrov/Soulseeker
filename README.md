@@ -106,17 +106,20 @@ Outside production, **http://localhost:3001/docs** documents every route.
 
 ## Endpoints
 
-All need a token except health and `/oidc`. Full parameters and responses are in the
+All need a token except health, `/oidc` and the Battle.net login redirects
+(`/auth/bnet/*`). Full parameters and responses are in the
 [handbook](https://claude.ai/artifact/NinpdHpweHpZmjF6N5kmxv).
 
 **Platform**
 
 | Route | Purpose |
 | --- | --- |
-| `POST /oidc/token` | Anonymous grant and `refresh_token` grant (Origin-checked, rate-limited) |
+| `POST /oidc/token` | Anonymous grant, `authorization_code` (Battle.net login, PKCE) and `refresh_token` grant (Origin-checked; the anonymous grant rate-limited) |
+| `GET /oidc/auth` | Starts a Battle.net login: through `/auth/bnet/login/:uid` to Battle.net and back by `/auth/bnet/callback` |
 | `GET /oidc/.well-known/openid-configuration`, `/oidc/jwks` | Discovery and public keys |
 | `POST /oidc/token/revocation` | Revoke a refresh token (logout) |
-| `GET /session` | Who the token says the caller is |
+| `GET /session` | Who the token says the caller is; the BattleTag for a Battle.net login |
+| `GET /me/characters` | The logged-in user's WoW characters in us, eu, kr and tw (scope `account`; 403 for anonymous tokens), each with its current PvP and Mythic+ standing from Rankwarden, or `accessible: false` when Rankwarden has neither. Also links them to the account in Rankwarden |
 | `GET /health`, `GET /health/ready` | Liveness; readiness (503 if MongoDB or Redis is down) |
 | `GET /search/suggestions?type=pvp&q=biba` | Name suggestions while typing: PvP characters, or Mythic+ characters and guilds |
 
@@ -240,7 +243,8 @@ src/
   common/                     logging, health, upstream budgets, validation pipe, utils
   database/                   read-only MongoDB; Rankwarden's collection and index names
   redis/                      connection, cache, refresh cooldown
-  auth/                       OAuth server, access-token and rate-limit guards
+  auth/                       OAuth server, access-token and rate-limit guards;
+                              bnet/: Battle.net login and /me/*
   blizzard/  raiderio/        upstream clients and their response schemas
   rankwarden/                 sync client and mirrored request schemas
   seasons/                    current seasons, raid and Mythic+ catalogue
