@@ -20,7 +20,7 @@ Every API call needs an OAuth 2.0 access token, which Soulseeker issues itself.
 | --- | --- |
 | Runtime | Node 24, NestJS 12, TypeScript (ESM) |
 | Reads | MongoDB `rankwarden`, as the read-only `rankwarden_backend` user |
-| Writes | Redis (cache, budgets, rate limits, OAuth state); Rankwarden's two sync endpoints |
+| Writes | Redis (cache, budgets, rate limits, OAuth state, boss icons); Rankwarden's two sync endpoints |
 | Upstreams | Blizzard Profile API and Raider.io, **with Soulseeker's own credentials and budget** |
 | Auth | OAuth 2.0 server at `/oidc`; anonymous sessions now, Battle.net login later |
 | Hosting | DigitalOcean Kubernetes, namespace `soulseeker`, 2–6 replicas behind the Gateway API, public at `api.rankwarden.gg` |
@@ -156,7 +156,7 @@ Blizzard's id (`classId`, `specId`, `raceId`, `heroTalentId`), the same on PvP a
 | `GET /pve/character?region=us&realmSlug=illidan&characterName=Bondd` | One character from Raider.io (whole page, or `raidProgression` / `mplusSeasonScore`); syncs runs. `hasPvPData` (on a current PvP ladder); the whole page has `accountId` and, when linked, `alts` (every Mythic+ character of the account, with score and best runs) |
 | `GET /pve/guild?region=eu&realmSlug=tarren-mill&guildName=Echo` | One guild widget: summary (with `guildId`), `showFullRoster`, a raid, or one boss kill |
 | `POST /pve/favorites` `{ characters: [...], guilds: [1047044] }` | Up to 50 favorite characters (as on PvP) and 50 guilds (by id), from Rankwarden: each character's current Mythic+ standing, each guild's standing on the current raid's boards |
-| `GET /pve/raids` | Every catalogued raid |
+| `GET /pve/raids` | Every catalogued raid, each boss with its `iconUrl` |
 | `GET /pve/raid?raidSlug=current&region=world&difficulty=mythic` | One raid's top 100 guilds |
 | `GET /pve/bosses?region=world&raidSlug=current&top=10` | The first guilds to kill each boss |
 | `GET /pve/mplus-seasons` | Every Mythic+ season with dungeons, cutoffs and `hasArchivedData`, and every affix |

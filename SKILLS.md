@@ -95,10 +95,10 @@ Same as Rankwarden, on purpose: Node 24 (engines ≥ 22), TypeScript 6 strict ES
 | `BlizzardModule` | `ProfileApi` (profile, specializations, PvP, media, statistics, equipment, achievements, raid encounters) |
 | `RaiderIoModule` | `RaiderIoCharacterApi`, `RaiderIoGuildApi`, `RaiderIoMythicPlusApi` (run details, cutoff analysis) |
 | `RankwardenModule` | `RankwardenSyncClient` |
-| `SeasonsModule` | `CurrentSeasons` (PvP and M+ current season per region, 60 s in memory), `PveCatalogue` (raids and M+ seasons, in Redis) |
+| `SeasonsModule` | `CurrentSeasons` (PvP and M+ current season per region, 60 s in memory), `PveCatalogue` (raids and M+ seasons, in Redis), `BossIcons` (boss icon URLs, in Redis) |
 | `SearchModule` | `/search/suggestions` |
 | `PvpModule` | every `/pvp/*` route; `PvpSeasonsService`, `BoardEnricher`, `PvpSeasonRewardsService` |
-| `PveModule` | every `/pve/*` route; `MplusSeasonResolver`, `GuildRefs`, `MplusSeasonsService`, `MplusRunsService`, `MplusSeasonRewardsService` |
+| `PveModule` | every `/pve/*` route; `MplusSeasonResolver`, `GuildRefs`, `MplusSeasonsService`, `MplusRunsService`, `MplusSeasonRewardsService`, `BossIconsJob` (daily boss icon pass) |
 | `CharactersModule` | read-side entities (`src/characters/entities/`) and the shared identity DTO |
 | `NewsModule` | `/news/*`; `ForumApi` (Blizzard's forums, one post at a time), `NewsService` |
 | `TwitchModule` | `/twitch/streams`; `TwitchApi` (Helix, app token in Redis), `TwitchStreamsService` |
@@ -1185,7 +1185,7 @@ every raid and Mythic+ season Rankwarden catalogues, for the PvE character looku
 - **What it keeps.**
   - From `raids`: each raid's `slug`, `name`, `shortName`, `expansionId`, `icon`, `starts`
     and `ends` per region (ISO strings), and `encounters` (`id`, `slug`, `name`, in boss
-    order). Raider.io's placeholder end for a raid still open, `2030-01-01`, becomes
+    order; `iconUrl` is added when served, see PvE boss icons). Raider.io's placeholder end for a raid still open, `2030-01-01`, becomes
     `null`.
   - From `mplus_seasons`: each season's `slug`, `name`, `expansionId`, `dungeonIds`, and
     `cutoffs` per region. A region's cutoffs are the top 0.1% (`p999`) and top 1% (`p990`)
@@ -1210,6 +1210,53 @@ every raid and Mythic+ season Rankwarden catalogues, for the PvE character looku
     refills it.
 - **API.** `raids()`, `currentExpansionRaids()`, `mplusSeasons()`,
   `raidSlugs()`, `mplusSeasonSlugs()`, `raid(slug)` and `mplusSeason(slug)`.
+
+### PvE boss icons
+
+Every boss on the PvE routes carries `iconUrl`: the icon of its "Mythic: <boss>"
+achievement on Blizzard's render server
+(`https://render.worldofwarcraft.com/us/icons/56/<fileId>.jpg`), or null. This replaces
+the front end's build-time `boss-icons.mjs` script, so a new raid needs no redeploy.
+
+- **Where it appears.** Catalogue encounters (`/pve/raids`, `/pve/raid`, the `raid` of
+  `/pve/favorites`), each boss of `/pve/bosses`, `raidBosses` on `/pve/character`, and the
+  raid encounters on `/pve/guild`. It is added when the answer is served: the catalogue
+  and the cached answers in Redis hold no icons, so an icon found later shows at once.
+- **Store.** `BossIcons` (`src/seasons/boss-icons.store.ts`, exported by `SeasonsModule`):
+  one JSON map `raidSlug/bossSlug` → URL under `ss:cache:pve:boss-icons`
+  (`BOSS_ICONS_CACHE_KEY`, ~25 KB), kept 30 days and renewed by every pass. A boss
+  missing from the map is served `iconUrl: null`; if Redis is down, every boss is.
+- **Job.** `BossIconsJob` (`src/pve/boss-icons/boss-icons.job.ts`, in `PveModule`).
+  - Each replica checks at start and every `BOSS_ICONS_RETRY_SECONDS` (an hour). A pass
+    runs only on the replica that wins `SET NX` on `ss:job:boss-icons`, which expires
+    after `BOSS_ICONS_REFRESH_SECONDS` (a day): one pass a day across every replica.
+  - A pass looks up only the bosses the map lacks. It reads the achievement index
+    (`BLIZZARD_PATH_ACHIEVEMENTS`, static namespace, `en_US`, ~1.3 MB), then, four at a
+    time, the descriptions (`BLIZZARD_PATH_ACHIEVEMENT`) it needs and each match's media
+    (`BLIZZARD_PATH_ACHIEVEMENT_MEDIA`).
+  - Cost on today's 253 bosses: the first pass ~200 requests in ~12 s, finding 237;
+    after that, 1 request a day (the index) until a raid is added.
+  - The first failed request stops the pass. What it found is kept (merged over what
+    Redis holds), and the claim is released, so the next hourly check retries.
+  - `BOSS_ICONS_ENABLED=false` turns the job off (the tests do); icons already stored
+    are still served.
+- **Matching** (`src/pve/boss-icons/boss-icons.matcher.ts`, pure, unit-tested on real
+  achievement ids).
+  - Candidates: "Mythic: " achievements, not "Guild Run" copies, whose name's letters
+    equal the boss's, or one contains the other (at least 3 letters, for Zul).
+    "Fated"/"Awakened" prefixes are dropped from boss and raid names.
+  - Score: an exact name 1, a description naming the raid 2. Score 0 is never taken;
+    best score wins, then the lowest id. Descriptions are fetched only when there is
+    more than one candidate or the one is not exact.
+  - The raid check tells apart a boss in two raids (Xy'mox, Il'gynoth). The exact-name
+    point is needed for `tier-mn-1`, whose bosses' achievements name The Voidspire, The
+    Dreamrift or March on Quel'Danas, never the tier.
+  - 16 bosses have no icon: Blackrock Depths and the Worldcore have no "Mythic:" boss
+    achievements. The front end's script had the same 237.
+- **Why Blizzard's render server.** Raider.io's CDN serves icons by name only, and
+  Blizzard gives numeric file ids. The 56 px images are the same pictures.
+- **To refresh now:** delete `ss:job:boss-icons`; the next hourly check runs a pass.
+  Deleting `ss:cache:pve:boss-icons` as well makes it look up every boss again.
 
 ### PvE raids
 
@@ -1947,7 +1994,8 @@ All variables are validated at start; `npm run config:check` runs the same valid
 without starting. `.env.example` documents each one. Production refuses to start
 without `OIDC_JWKS`, without `OIDC_COOKIE_KEYS`, without `ACCOUNT_LINK_SECRET`, or with
 an `http://` issuer. Endpoint paths are configuration (`BLIZZARD_PATH_*`, `RAIDERIO_PATH_*`) with checked
-placeholders, as in Rankwarden.
+placeholders, as in Rankwarden. The boss icons job reads `BOSS_ICONS_ENABLED` (default
+`true`), `BOSS_ICONS_REFRESH_SECONDS` (86400) and `BOSS_ICONS_RETRY_SECONDS` (3600).
 
 ## 12. Test suite
 
@@ -2045,6 +2093,7 @@ Each endpoint has one integration file:
 | `/pve/guild` | `test/guild.spec.ts` |
 | `/pvp/favorites`, `/pve/favorites` | `test/favorites.spec.ts` |
 | PvE catalogue | `test/pve-catalogue.spec.ts` |
+| Boss icons job and store | `test/boss-icons.spec.ts`, `src/pve/boss-icons/boss-icons.matcher.spec.ts` |
 | `/pve/raids`, `/pve/raid`, `/pve/bosses` | `test/pve-raids.spec.ts`, `test/pve-raid.spec.ts`, `test/pve-bosses.spec.ts` |
 | `/pve/mplus-seasons` | `test/pve-mplus-seasons.spec.ts` |
 | `/pve/mplus-leaderboard` | `test/pve-mplus-leaderboard.spec.ts` |
