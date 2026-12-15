@@ -1,9 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
+import { fillPath } from '../common/utils/path-template.js';
 import type { Env } from '../config/env.schema.js';
 import { isRegion, type NamespaceKind, type Region } from './blizzard.constants.js';
 import { BlizzardHttpService } from './http/blizzard-http.service.js';
+import {
+  achievementIndexSchema,
+  achievementMediaSchema,
+  achievementSchema,
+  type AchievementIndexEntry,
+} from './schemas/achievement.schema.js';
 import {
   journalEncounterIndexSchema,
   journalInstanceIndexSchema,
@@ -80,6 +87,7 @@ export const GAME_DATA_INDEXES = Object.keys(INDEXES) as GameDataIndex[];
 export class GameDataApi {
   private readonly region: Region;
   private readonly paths: Record<GameDataIndex, string>;
+  private readonly achievementPaths: { index: string; one: string; media: string };
 
   constructor(
     private readonly http: BlizzardHttpService,
@@ -91,6 +99,11 @@ export class GameDataApi {
     this.paths = Object.fromEntries(
       GAME_DATA_INDEXES.map((index) => [index, config.get(INDEXES[index].path, { infer: true })]),
     ) as Record<GameDataIndex, string>;
+    this.achievementPaths = {
+      index: config.get('BLIZZARD_PATH_ACHIEVEMENTS', { infer: true }),
+      one: config.get('BLIZZARD_PATH_ACHIEVEMENT', { infer: true }),
+      media: config.get('BLIZZARD_PATH_ACHIEVEMENT_MEDIA', { infer: true }),
+    };
   }
 
   /** One index's entries, each `{ id, name: { <locale>: <name> } }`. */
@@ -101,5 +114,43 @@ export class GameDataApi {
     });
 
     return INDEXES[index].read(payload);
+  }
+
+  /**
+   * Every achievement's id and English name: one request, ~1.3 MB. In English
+   * only, not every language as the indexes above: matched against Raider.io's
+   * English boss names, and ten times smaller.
+   */
+  async achievements(): Promise<AchievementIndexEntry[]> {
+    const payload = await this.http.get(this.region, this.achievementPaths.index, {
+      namespace: 'static',
+      locale: 'en_US',
+    });
+
+    return achievementIndexSchema.parse(payload).achievements;
+  }
+
+  /** One achievement's English description; null when it has none. */
+  async achievementDescription(id: number): Promise<string | null> {
+    const payload = await this.http.get(
+      this.region,
+      fillPath(this.achievementPaths.one, { achievementId: id }),
+      { namespace: 'static', locale: 'en_US' },
+    );
+
+    return achievementSchema.parse(payload).description ?? null;
+  }
+
+  /** The URL of an achievement's icon on Blizzard's render server; null when it has none. */
+  async achievementIcon(id: number): Promise<string | null> {
+    const payload = await this.http.get(
+      this.region,
+      fillPath(this.achievementPaths.media, { achievementId: id }),
+      { namespace: 'static', locale: null },
+    );
+
+    return (
+      achievementMediaSchema.parse(payload).assets.find((a) => a.key === 'icon')?.value ?? null
+    );
   }
 }

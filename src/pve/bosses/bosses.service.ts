@@ -21,6 +21,9 @@ import { GuildRefs, type GuildRef } from '../shared/guild-refs.service.js';
 import { CURRENT_RAID, type BossesQuery } from './dto/bosses-query.dto.js';
 import type { BossEntry, BossRanking, BossRaid, BossesResponse } from './bosses.types.js';
 
+/** The board as Redis holds it: the bosses without their icons, added as it is served. */
+type CachedBosses = Pick<BossesResponse, 'difficulty'> & { bosses: Omit<BossEntry, 'iconUrl'>[] };
+
 /**
  * The first guilds to kill each boss of a raid, from Rankwarden's `bosses`,
  * with the raid from the catalogue and each guild from `guilds`.
@@ -100,6 +103,7 @@ export class BossesService {
       difficulty: cached!.difficulty,
       bosses: cached!.bosses.map((boss) => ({
         ...boss,
+        iconUrl: encounters.find((encounter) => encounter.slug === boss.bossSlug)?.iconUrl ?? null,
         bossRankings: boss.bossRankings
           .filter((ranking) => !hidden.isGuildHidden(ranking.guild.id))
           .slice(0, query.top),
@@ -112,7 +116,7 @@ export class BossesService {
     encounters: RaidEncounter[],
     region: string,
     difficulty: BossDifficulty | null,
-  ): Promise<Pick<BossesResponse, 'difficulty' | 'bosses'>> {
+  ): Promise<CachedBosses> {
     const difficulties = difficulty ? [difficulty] : BOSS_DIFFICULTIES;
     const docs = await this.mongo
       .collection<BossDocument>(Collections.Bosses)
@@ -160,7 +164,7 @@ export class BossesService {
       expansionId: raid.expansionId,
     };
 
-    const bosses: BossEntry[] = chosen.map(({ encounter, doc, board }) => ({
+    const bosses: CachedBosses['bosses'] = chosen.map(({ encounter, doc, board }) => ({
       bossName: doc?.name ?? encounter.name,
       bossSlug: encounter.slug,
       raid: raidRef,

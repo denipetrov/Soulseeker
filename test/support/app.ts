@@ -83,6 +83,8 @@ export async function bootTestApp(
     TWITCH_AUTH_URL: `${fakeUrl}/twitch/oauth2/token`,
     TURNSTILE_VERIFY_URL: `${fakeUrl}/turnstile`,
     CORS_ORIGINS: TEST_ORIGIN,
+    // Its start-up pass would ask the fake Blizzard in every test; its spec runs it by hand.
+    BOSS_ICONS_ENABLED: 'false',
     ...options.env,
   };
 

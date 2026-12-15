@@ -9,6 +9,7 @@ import type {
   RaiderIoCharacterPayload,
 } from '../../raiderio/schemas/character-profile.schema.js';
 import type { MplusCharacterSyncInput } from '../../rankwarden/dto/mplus-character-sync.dto.js';
+import { bossIconKey, type BossIconMap } from '../../seasons/boss-icons.store.js';
 import type { CatalogueMplusSeason, CatalogueRaid } from '../../seasons/pve-catalogue.service.js';
 import {
   RAID_DIFFICULTIES,
@@ -255,6 +256,8 @@ export interface AnswerExtras {
   bossRaids: readonly string[];
   /** Per-boss kills, or null when Blizzard could not be asked. */
   bosses: BossesPart | null;
+  /** The bosses' icons (`BossIcons`), added to `raidBosses` as it is served. */
+  bossIcons: BossIconMap;
 }
 
 export function responseOf(
@@ -316,7 +319,15 @@ export function responseOf(
   if (extras.bossRaids.length > 0) {
     const { bosses } = extras;
     response.raidBosses = bosses
-      ? Object.fromEntries(extras.bossRaids.map((slug) => [slug, bosses.raids[slug] ?? []]))
+      ? Object.fromEntries(
+          extras.bossRaids.map((slug) => [
+            slug,
+            (bosses.raids[slug] ?? []).map((boss) => ({
+              ...boss,
+              iconUrl: extras.bossIcons[bossIconKey(slug, boss.slug)] ?? null,
+            })),
+          ]),
+        )
       : null;
   }
 

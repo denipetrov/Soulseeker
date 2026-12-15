@@ -34,7 +34,14 @@ const EXAMPLE: RaidsResponse = {
         cn: '2026-10-14T23:00:00.000Z',
       },
       ends: { us: null, eu: null, tw: null, kr: null, cn: null },
-      encounters: [{ id: 197189, slug: 'kithix', name: "Kith'ix" }],
+      encounters: [
+        {
+          id: 197189,
+          slug: 'kithix',
+          name: "Kith'ix",
+          iconUrl: 'https://render.worldofwarcraft.com/us/icons/56/7137507.jpg',
+        },
+      ],
     },
     {
       slug: 'nerubar-palace',
@@ -45,8 +52,18 @@ const EXAMPLE: RaidsResponse = {
       starts: { us: '2024-09-10T15:00:00.000Z', eu: '2024-09-11T04:00:00.000Z' },
       ends: { us: '2025-02-25T15:00:00.000Z', eu: '2025-02-26T04:00:00.000Z' },
       encounters: [
-        { id: 2902, slug: 'ulgrax-the-devourer', name: 'Ulgrax the Devourer' },
-        { id: 2922, slug: 'queen-ansurek', name: 'Queen Ansurek' },
+        {
+          id: 2902,
+          slug: 'ulgrax-the-devourer',
+          name: 'Ulgrax the Devourer',
+          iconUrl: 'https://render.worldofwarcraft.com/us/icons/56/5779391.jpg',
+        },
+        {
+          id: 2922,
+          slug: 'queen-ansurek',
+          name: 'Queen Ansurek',
+          iconUrl: 'https://render.worldofwarcraft.com/us/icons/56/5779390.jpg',
+        },
       ],
     },
   ],

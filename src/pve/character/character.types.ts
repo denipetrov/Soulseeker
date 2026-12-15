@@ -168,6 +168,13 @@ export interface RaidBoss {
 }
 
 /**
+ * A boss as the answer shows it: with its icon (its "Mythic: <boss>"
+ * achievement's, on Blizzard's render server), null when it has none. Added
+ * as the answer is served, not cached with the kills.
+ */
+export type RaidBossWithIcon = RaidBoss & { iconUrl: string | null };
+
+/**
  * Per-boss kills from Blizzard, for every raid in the catalogue, keyed by raid
  * slug. Cached apart from the Raider.io parts: one Blizzard request serves the
  * whole page and every raid widget.
@@ -199,7 +206,7 @@ export interface PveCharacterResponse extends Partial<PveRunLists> {
    * Each boss of the raids shown, with kills per difficulty, from Blizzard.
    * Null where Blizzard cannot be asked: China, or a failure with nothing cached.
    */
-  raidBosses?: Record<string, RaidBoss[]> | null;
+  raidBosses?: Record<string, RaidBossWithIcon[]> | null;
   mythicPlusScores?: PveSeasonScores[];
   mythicPlusRanks?: Record<string, unknown> | null;
   /**

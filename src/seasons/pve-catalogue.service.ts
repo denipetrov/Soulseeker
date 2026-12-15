@@ -6,12 +6,25 @@ import type { Env } from '../config/env.schema.js';
 import { Collections } from '../database/collections.js';
 import { MongoService } from '../database/mongo.service.js';
 import { CacheService } from '../redis/cache.service.js';
+import { BossIcons, bossIconKey } from './boss-icons.store.js';
 
 export interface RaidEncounter {
   id: number;
   slug: string;
   name: string;
+  /**
+   * The boss's icon (its "Mythic: <boss>" achievement's) on Blizzard's render
+   * server, 56 px: `https://render.worldofwarcraft.com/us/icons/56/1711328.jpg`.
+   * From `BossIcons`, in Redis; null for a boss without one, and for every
+   * boss until the first pass has stored them (a minute after the first start).
+   */
+  iconUrl: string | null;
 }
+
+/** A raid as Redis holds it: the bosses without their icons. */
+type StoredRaid = Omit<CatalogueRaid, 'encounters'> & {
+  encounters: Omit<RaidEncounter, 'iconUrl'>[];
+};
 
 /** A raid as the catalogue holds it: `nerubar-palace`, its name and its bosses in order. */
 export interface CatalogueRaid {
@@ -135,15 +148,35 @@ export class PveCatalogue {
   constructor(
     private readonly mongo: MongoService,
     private readonly cache: CacheService,
+    private readonly bossIcons: BossIcons,
     config: ConfigService<Env, true>,
   ) {
     this.ttlSeconds = config.get('PVE_CATALOGUE_TTL_SECONDS', { infer: true });
   }
 
-  /** Newest expansion first, then the latest to open within it. */
+  /**
+   * Newest expansion first, then the latest to open within it. Each boss with
+   * its icon, added as the list is served from the icons' own value in Redis:
+   * the catalogue's value carries none, so a new icon shows at once, not when
+   * the catalogue is next read from Mongo.
+   */
   async raids(): Promise<CatalogueRaid[]> {
+    const [stored, icons] = await Promise.all([
+      this.cache.getOrLoad(RAIDS_CACHE_KEY, () => this.loadRaids(), this.ttlSeconds),
+      this.bossIcons.all(),
+    ]);
     // Never null: the loader returns a list, empty at worst, or throws.
-    return (await this.cache.getOrLoad(RAIDS_CACHE_KEY, () => this.loadRaids(), this.ttlSeconds))!;
+    const raids = stored!;
+
+    return raids.map((raid) => ({
+      ...raid,
+      encounters: raid.encounters.map(({ id, slug, name }) => ({
+        id,
+        slug,
+        name,
+        iconUrl: icons[bossIconKey(raid.slug, slug)] ?? null,
+      })),
+    }));
   }
 
   /** Newest expansion first, then the latest to open within it. */
@@ -199,7 +232,7 @@ export class PveCatalogue {
     return (await this.mplusSeasons()).find((season) => season.slug === slug) ?? null;
   }
 
-  private async loadRaids(): Promise<CatalogueRaid[]> {
+  private async loadRaids(): Promise<StoredRaid[]> {
     const raids = await this.mongo
       .collection<RaidDocument>(Collections.Raids)
       .find(

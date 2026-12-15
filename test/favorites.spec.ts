@@ -475,8 +475,8 @@ describe('POST /pve/favorites', () => {
       name: 'The Venomous Abyss',
       icon: '8039569',
       encounters: [
-        { id: 1, slug: 'first-boss', name: 'First Boss' },
-        { id: 2, slug: 'second-boss', name: 'Second Boss' },
+        { id: 1, slug: 'first-boss', name: 'First Boss', iconUrl: null },
+        { id: 2, slug: 'second-boss', name: 'Second Boss', iconUrl: null },
       ],
     });
     expect(body.notFound).toEqual({ characters: [], guilds: [404, 66] });

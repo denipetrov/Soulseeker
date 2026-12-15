@@ -109,6 +109,7 @@ const EXAMPLE: PveCharacterResponse = {
       {
         slug: 'imperator-averzian',
         name: 'Imperator Averzian',
+        iconUrl: 'https://render.worldofwarcraft.com/us/icons/56/7137507.jpg',
         kills: {
           heroic: { count: 3, lastKillAt: '2026-04-02T19:40:11.000Z' },
           mythic: { count: 6, lastKillAt: '2026-05-11T18:25:00.000Z' },

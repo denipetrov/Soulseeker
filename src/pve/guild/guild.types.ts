@@ -81,6 +81,8 @@ export interface GuildRosterResponse extends GuildAnswer {
 export interface GuildEncounter {
   slug: string;
   name: string;
+  /** The boss's icon on Blizzard's render server (`BossIcons`); null when it has none. */
+  iconUrl: string | null;
   defeatedAt: string | null;
   /**
    * The guild's rank on the boss's world board at this difficulty, from

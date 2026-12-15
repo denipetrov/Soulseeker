@@ -23,8 +23,13 @@ const EXAMPLE: PveFavoritesResponse = {
     name: 'Manaforge Omega',
     icon: 'inv_112_raidtrinkets_manaforgetanktrinket',
     encounters: [
-      { id: 3129, slug: 'plexus-sentinel', name: 'Plexus Sentinel' },
-      { id: 3131, slug: 'loomithar', name: "Loom'ithar" },
+      {
+        id: 3129,
+        slug: 'plexus-sentinel',
+        name: 'Plexus Sentinel',
+        iconUrl: 'https://render.worldofwarcraft.com/us/icons/56/7137507.jpg',
+      },
+      { id: 3131, slug: 'loomithar', name: "Loom'ithar", iconUrl: null },
     ],
   },
   characters: [

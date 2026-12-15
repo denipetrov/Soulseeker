@@ -5,6 +5,7 @@ import { CharactersModule } from '../characters/characters.module.js';
 import { RaiderIoModule } from '../raiderio/raiderio.module.js';
 import { RankwardenModule } from '../rankwarden/rankwarden.module.js';
 import { SeasonsModule } from '../seasons/seasons.module.js';
+import { BossIconsJob } from './boss-icons/boss-icons.job.js';
 import { BossesController } from './bosses/bosses.controller.js';
 import { BossesService } from './bosses/bosses.service.js';
 import { PveCharacterController } from './character/character.controller.js';
@@ -86,6 +87,7 @@ import { MplusSeasonResolver } from './shared/mplus-season.resolver.js';
     MplusSeasonRewardsService,
     RaidRewardsService,
     PveFavoritesService,
+    BossIconsJob,
   ],
 })
 export class PveModule {}

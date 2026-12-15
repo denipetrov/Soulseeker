@@ -19,6 +19,7 @@ import { HiddenList, type HiddenSet } from '../../hidden/hidden-list.service.js'
 import { CacheService } from '../../redis/cache.service.js';
 import { RefreshCooldown } from '../../redis/refresh-cooldown.service.js';
 import { SharedFlight } from '../../redis/shared-flight.service.js';
+import { BossIcons, bossIconKey } from '../../seasons/boss-icons.store.js';
 import { PveCatalogue } from '../../seasons/pve-catalogue.service.js';
 import type { GuildQuery } from './dto/guild-query.dto.js';
 import { GuildBoards } from './guild-boards.service.js';
@@ -85,6 +86,7 @@ export class GuildService {
     private readonly sharedFlights: SharedFlight,
     private readonly hidden: HiddenList,
     private readonly boards: GuildBoards,
+    private readonly bossIcons: BossIcons,
     config: ConfigService<Env, true>,
   ) {
     this.ttlMs = config.get('GUILD_CACHE_TTL_SECONDS', { infer: true }) * 1000;
@@ -218,12 +220,12 @@ export class GuildService {
       },
     );
 
-    const ranks = await this.boards.bossRanks(
-      raid,
-      difficulty,
-      query.region,
-      await this.boards.guildIds(query),
-    );
+    const [ranks, icons] = await Promise.all([
+      this.boards
+        .guildIds(query)
+        .then((ids) => this.boards.bossRanks(raid, difficulty, query.region, ids)),
+      this.bossIcons.all(),
+    ]);
 
     return {
       region: query.region,
@@ -233,6 +235,7 @@ export class GuildService {
       difficulty,
       encounters: part.encounters.map((encounter) => ({
         ...encounter,
+        iconUrl: icons[bossIconKey(raid, encounter.slug)] ?? null,
         worldRank: ranks.get(encounter.slug)?.worldRank ?? null,
         regionRank: ranks.get(encounter.slug)?.regionRank ?? null,
       })),

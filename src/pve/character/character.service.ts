@@ -30,6 +30,7 @@ import { CacheService } from '../../redis/cache.service.js';
 import { RefreshCooldown } from '../../redis/refresh-cooldown.service.js';
 import { SharedFlight, type Flight } from '../../redis/shared-flight.service.js';
 import { CurrentSeasons } from '../../seasons/current-seasons.service.js';
+import { BossIcons } from '../../seasons/boss-icons.store.js';
 import { PveCatalogue } from '../../seasons/pve-catalogue.service.js';
 import {
   bossesPartOf,
@@ -94,6 +95,7 @@ export class PveCharacterService {
     private readonly hidden: HiddenList,
     private readonly alts: AccountAlts,
     private readonly presence: OtherModePresence,
+    private readonly bossIcons: BossIcons,
     config: ConfigService<Env, true>,
   ) {
     const ttlSeconds = config.get('PVE_CHARACTER_CACHE_TTL_SECONDS', { infer: true });
@@ -189,6 +191,7 @@ export class PveCharacterService {
       mplusSeasons: await this.catalogue.mplusSeasons(),
       bossRaids,
       bosses: await bosses,
+      bossIcons: bossRaids.length > 0 ? await this.bossIcons.all() : {},
     });
 
     if (missing.length === 0) {

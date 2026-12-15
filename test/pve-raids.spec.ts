@@ -105,8 +105,8 @@ describe('GET /pve/raids', () => {
       starts: { us: '2024-09-10T15:00:00.000Z', eu: '2024-09-11T04:00:00.000Z' },
       ends: { us: '2025-02-25T15:00:00.000Z', eu: '2025-02-26T04:00:00.000Z' },
       encounters: [
-        { id: 2902, slug: 'ulgrax-the-devourer', name: 'Ulgrax the Devourer' },
-        { id: 2922, slug: 'queen-ansurek', name: 'Queen Ansurek' },
+        { id: 2902, slug: 'ulgrax-the-devourer', name: 'Ulgrax the Devourer', iconUrl: null },
+        { id: 2922, slug: 'queen-ansurek', name: 'Queen Ansurek', iconUrl: null },
       ],
     });
   });

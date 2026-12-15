@@ -142,8 +142,8 @@ const RAIDS: CatalogueRaid[] = [
     starts: {},
     ends: {},
     encounters: [
-      { id: 3176, slug: 'imperator-averzian', name: 'Imperator Averzian' },
-      { id: 3177, slug: 'vorasius', name: 'Vorasius' },
+      { id: 3176, slug: 'imperator-averzian', name: 'Imperator Averzian', iconUrl: null },
+      { id: 3177, slug: 'vorasius', name: 'Vorasius', iconUrl: null },
     ],
   },
 ];
@@ -152,6 +152,7 @@ const extras = (overrides: Partial<AnswerExtras> = {}): AnswerExtras => ({
   mplusSeasons: SEASONS,
   bossRaids: [],
   bosses: null,
+  bossIcons: {},
   ...overrides,
 });
 
@@ -278,14 +279,19 @@ describe('the whole page', () => {
     expect(response.mythicPlusPreviousWeeklyHighestLevelRuns).toEqual([]);
   });
 
-  it('shows the current raids’ bosses, or null when Blizzard could not be asked', () => {
+  it('shows the current raids’ bosses with their icons, or null when Blizzard could not be asked', () => {
     const bosses = bossesPartOf({ expansions: [] }, RAIDS, NOW);
+    const icon = 'https://render.worldofwarcraft.com/us/icons/56/7137507.jpg';
 
     const withBosses = responseOf(
       'us',
       'demon-soul',
       { full: fullPartOf(PAYLOAD, NOW) },
-      extras({ bossRaids: ['tier-mn-1'], bosses }),
+      extras({
+        bossRaids: ['tier-mn-1'],
+        bosses,
+        bossIcons: { 'tier-mn-1/imperator-averzian': icon },
+      }),
       false,
     );
     const without = responseOf(
@@ -296,7 +302,14 @@ describe('the whole page', () => {
       false,
     );
 
-    expect(withBosses.raidBosses).toEqual({ 'tier-mn-1': bosses.raids['tier-mn-1'] });
+    expect(withBosses.raidBosses).toEqual({
+      'tier-mn-1': bosses.raids['tier-mn-1']!.map((boss) => ({
+        ...boss,
+        iconUrl: boss.slug === 'imperator-averzian' ? icon : null,
+      })),
+    });
+    // The cached part itself carries no icons.
+    expect(bosses.raids['tier-mn-1']![0]).not.toHaveProperty('iconUrl');
     expect(without.raidBosses).toBeNull();
   });
 });
@@ -421,9 +434,9 @@ describe('raid bosses', () => {
         starts: {},
         ends: {},
         encounters: [
-          { id: 1, slug: 'sikran', name: 'Sikran' },
-          { id: 2, slug: 'one-armed-bandit', name: 'One-Armed Bandit' },
-          { id: 3, slug: 'dimensius', name: 'Dimensius' },
+          { id: 1, slug: 'sikran', name: 'Sikran', iconUrl: null },
+          { id: 2, slug: 'one-armed-bandit', name: 'One-Armed Bandit', iconUrl: null },
+          { id: 3, slug: 'dimensius', name: 'Dimensius', iconUrl: null },
         ],
       },
     ];

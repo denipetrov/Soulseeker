@@ -85,6 +85,7 @@ const RAID: GuildRaidEncountersResponse = {
     {
       slug: 'midnight-falls',
       name: 'Midnight Falls',
+      iconUrl: 'https://render.worldofwarcraft.com/us/icons/56/7137512.jpg',
       defeatedAt: '2026-04-07T12:23:33.000Z',
       worldRank: 2,
       regionRank: 1,

@@ -23,6 +23,12 @@ export interface BossRanking {
 export interface BossEntry {
   bossName: string;
   bossSlug: string;
+  /**
+   * The boss's icon (its "Mythic: <boss>" achievement's) on Blizzard's render
+   * server, from `BossIcons`; null when it has none. Added as the answer is
+   * served, not cached with the board.
+   */
+  iconUrl: string | null;
   raid: BossRaid;
   /** Best first, at most `top`, at the answer's `difficulty`. */
   bossRankings: BossRanking[];

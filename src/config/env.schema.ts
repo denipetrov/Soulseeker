@@ -283,6 +283,15 @@ export const envSchema = z.object({
   BLIZZARD_PATH_KEYSTONE_DUNGEONS: pathTemplate('data/wow/mythic-keystone/dungeon/index', []),
   BLIZZARD_PATH_JOURNAL_INSTANCES: pathTemplate('data/wow/journal-instance/index', []),
   BLIZZARD_PATH_JOURNAL_ENCOUNTERS: pathTemplate('data/wow/journal-encounter/index', []),
+  // Achievements, for the raid bosses' icons (`BossIconsJob`): each boss's icon
+  // is its "Mythic: <boss>" achievement's.
+  BLIZZARD_PATH_ACHIEVEMENTS: pathTemplate('data/wow/achievement/index', []),
+  BLIZZARD_PATH_ACHIEVEMENT: pathTemplate('data/wow/achievement/{achievementId}', [
+    'achievementId',
+  ]),
+  BLIZZARD_PATH_ACHIEVEMENT_MEDIA: pathTemplate('data/wow/media/achievement/{achievementId}', [
+    'achievementId',
+  ]),
   /**
    * Short, because a person is waiting on the answer: a lookup that takes
    * longer than this is better served stale from Mongo than late.
@@ -518,6 +527,17 @@ export const envSchema = z.object({
    * read from Mongo again. Rankwarden re-reads both once a day.
    */
   PVE_CATALOGUE_TTL_SECONDS: positiveInt(86_400),
+  /**
+   * The raid bosses' icons, found on Blizzard and kept in Redis (`BossIconsJob`):
+   * one pass every `BOSS_ICONS_REFRESH_SECONDS` (a day) across every replica,
+   * for the bosses still without one. Each replica looks whether a pass is due
+   * at start-up and every `BOSS_ICONS_RETRY_SECONDS` (an hour), so a pass that
+   * could not finish is retried within it. Off in tests, which count upstream
+   * requests.
+   */
+  BOSS_ICONS_ENABLED: flag('true'),
+  BOSS_ICONS_REFRESH_SECONDS: positiveInt(86_400),
+  BOSS_ICONS_RETRY_SECONDS: positiveInt(3_600),
   /**
    * How long the translated names (`/i18n/names`) count as fresh. They change
    * only with a patch, and a rebuild costs 8 Blizzard requests.
