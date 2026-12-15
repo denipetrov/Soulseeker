@@ -136,6 +136,7 @@ const EXAMPLE: PveCharacterResponse = {
   mythicPlusHighestLevelRuns: [RUN],
   mythicPlusWeeklyHighestLevelRuns: [RUN],
   mythicPlusPreviousWeeklyHighestLevelRuns: [],
+  hasPvPData: true,
   accountId: 'q7Xk2mP9vR4sT1wY8zB3cD',
   alts: [
     {
@@ -202,7 +203,9 @@ export class PveCharacterController {
       "the current expansion's raids, the current season's scores, ranks and best runs. With " +
       'either or both: only those parts, plus the base profile, which every answer carries. ' +
       'Raider.io answers in English; the front end translates. Cached; `stale` is true when ' +
-      'an expired copy is served because Raider.io could not be asked. The whole page also ' +
+      'an expired copy is served because Raider.io could not be asked. Every answer carries ' +
+      "`hasPvPData`, read from Rankwarden each time: whether the character is on its region's " +
+      'current PvP ladders (always false in China; false: turn off the PvP toggle). The whole page also ' +
       'carries, read from Rankwarden on every answer, `accountId`: the player account the ' +
       'character is linked to on the current Mythic+ board (null when none), and, only when ' +
       'it is set, `alts`: every character of the account on a current board, this one first ' +

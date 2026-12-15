@@ -172,6 +172,8 @@ beforeAll(async () => {
     // Alts may be in another region of the same account.
     { region: 'eu', seasonId: 42, name: 'Season 42', startsAt: new Date('2026-08-19T07:00:00Z') },
   ]);
+  // Read once and held for a minute by `CurrentSeasons`: set before any lookup.
+  await db.collection('mplus_season_state').insertOne({ region: 'us', season: 'season-mn-2' });
   // Rankwarden's, as on its side: partial, so only linked characters are in it.
   await db
     .collection('characters')
@@ -344,6 +346,29 @@ describe('GET /pvp/character', () => {
 
     expect(syncs()).toHaveLength(0);
     expect(body.brackets[0]).toMatchObject({ bracket: '3v3', previousRating: 1999 });
+  });
+
+  describe('hasPvEData', () => {
+    afterEach(async () => {
+      await db.collection('mplus_characters').deleteMany({});
+    });
+
+    it('is true only while the character is on its region’s current Mythic+ board', async () => {
+      expect((await lookup()).body.hasPvEData).toBe(false);
+
+      // Another season, another realm: still no.
+      await db.collection('mplus_characters').insertMany([
+        { season: 'season-mn-1', region: 'us', key: 'us/demon-soul/manongauz' },
+        { season: 'season-mn-2', region: 'us', key: 'us/illidan/manongauz' },
+      ]);
+      expect((await lookup()).body.hasPvEData).toBe(false);
+
+      await db
+        .collection('mplus_characters')
+        .insertOne({ season: 'season-mn-2', region: 'us', key: 'us/demon-soul/manongauz' });
+      // Read on every answer: the cached page sees it.
+      expect((await lookup()).body.hasPvEData).toBe(true);
+    });
   });
 
   describe('account and alts', () => {

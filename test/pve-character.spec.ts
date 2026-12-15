@@ -1,4 +1,5 @@
 import type { Db } from 'mongodb';
+import { searchNameOf } from '@denipetrov/spirit-link/search';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { RaiderIoBudget } from '../src/common/quota/budgets.js';
@@ -197,6 +198,9 @@ beforeAll(async () => {
     // Alts may be in another region of the same account.
     { region: 'eu', season: 'season-mn-2', ended: false },
   ]);
+  // The PvP side, for `hasPvPData`: read once and held for a minute.
+  await db.collection('season_state').insertOne({ region: 'us', seasonId: 42 });
+  await db.collection('characters').createIndex({ searchName: 1 }, { name: 'character_search' });
   // Rankwarden's, as on its side: partial, so only linked characters are in it.
   await db
     .collection('mplus_characters')
@@ -416,6 +420,34 @@ describe('GET /pve/character', () => {
     });
   });
 
+  describe('hasPvPData', () => {
+    const pvp = (realmSlug: string, seasonId = 42) => ({
+      seasonId,
+      region: 'us',
+      characterId: 1,
+      characterName: 'Manongauz',
+      searchName: searchNameOf('Manongauz'),
+      realmSlug,
+    });
+
+    beforeEach(async () => {
+      await db.collection('characters').deleteMany({});
+    });
+
+    it('is true only while the character is on its region’s current PvP ladders', async () => {
+      expect((await lookup()).body.hasPvPData).toBe(false);
+
+      // Another season, another realm of the same name: still no.
+      await db.collection('characters').insertMany([pvp('demon-soul', 41), pvp('illidan')]);
+      expect((await lookup()).body.hasPvPData).toBe(false);
+
+      await db.collection('characters').insertOne(pvp('demon-soul'));
+      // Read on every answer, widgets too: the cached page sees it.
+      expect((await lookup()).body.hasPvPData).toBe(true);
+      expect((await lookup('&mplusSeasonScore=season-mn-2')).body.hasPvPData).toBe(true);
+    });
+  });
+
   describe('account and alts', () => {
     const ACCOUNT = 'q7Xk2mP9vR4sT1wY8zB3cD';
     const character = (
@@ -565,6 +597,7 @@ describe('GET /pve/character', () => {
     expect(Object.keys(raid.body).sort()).toEqual([
       'character',
       'fetchedAt',
+      'hasPvPData',
       'raidAchievementCurve',
       'raidBosses',
       'raidProgression',

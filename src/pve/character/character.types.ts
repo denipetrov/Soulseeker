@@ -211,6 +211,12 @@ export interface PveCharacterResponse extends Partial<PveRunLists> {
    */
   previousMythicScore?: number | null;
   /**
+   * Every answer, read from Rankwarden each time: whether the character is on
+   * a current PvP ladder in its region (always false in China). When false,
+   * the front end turns off the toggle to the PvP page.
+   */
+  hasPvPData?: boolean;
+  /**
    * The whole page only, read from Rankwarden on every answer: the player
    * account the character is linked to on the region's current Mythic+ board,
    * opaque and shared by the account's characters. Null when it is on no

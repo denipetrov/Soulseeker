@@ -14,6 +14,7 @@ import {
   type MplusCharacterDocument,
 } from '../../characters/entities/mplus-character.entity.js';
 import { AccountAlts, type MplusAlt } from '../../characters/account-alts.service.js';
+import { OtherModePresence } from '../../characters/other-mode.service.js';
 import { RunKind } from '../../common/logging/run-kind.js';
 import { BudgetSpentException } from '../../common/quota/budget-spent.exception.js';
 import { budgetErrorOf } from '../../common/quota/request-budget.js';
@@ -92,6 +93,7 @@ export class PveCharacterService {
     private readonly flights: SharedFlight,
     private readonly hidden: HiddenList,
     private readonly alts: AccountAlts,
+    private readonly presence: OtherModePresence,
     config: ConfigService<Env, true>,
   ) {
     const ttlSeconds = config.get('PVE_CHARACTER_CACHE_TTL_SECONDS', { infer: true });
@@ -110,12 +112,19 @@ export class PveCharacterService {
 
     await this.assertKnownSlugs(query);
 
-    // The whole page also names the account and its alts, read alongside the page.
-    if (query.raidProgression || query.mplusSeasonScore) return this.page(query);
-    const [page, account] = await Promise.all([this.page(query), this.account(query)]);
+    // Read alongside the page: whether PvP has the character (every answer), and
+    // the account and its alts (the whole page).
+    const whole = !query.raidProgression && !query.mplusSeasonScore;
+    const [page, hasPvPData, account] = await Promise.all([
+      this.page(query),
+      this.presence.hasPvp(query.region, query.realmSlug, query.characterName),
+      whole ? this.account(query) : Promise.resolve(null),
+    ]);
+    if (!account) return { ...page, hasPvPData };
 
     return {
       ...page,
+      hasPvPData,
       accountId: account.accountId,
       ...(account.alts ? { alts: account.alts } : {}),
     };

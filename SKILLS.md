@@ -873,6 +873,10 @@ drustvar.com's "flavor of the month".
 `GET /pvp/character?region=&realmSlug=&characterName=[&locale=en_US][&forceRefresh=true]`
 (`src/pvp/character/`). One character, from Blizzard's Profile API.
 
+- **`hasPvEData`** (`OtherModePresence.hasMplus`, `src/characters/other-mode.service.ts`):
+  whether `mplus_characters` has the character (`season` + `key`) in its region's current
+  Mythic+ season, not hidden. Read on every answer, never cached; the front end turns off
+  the PvE toggle when false. A failed read answers true.
 - **Parameters.** Region, realm slug and name are all required. The name is NFC-normalised
   and lowercased, letters only, 2–12 of them. `locale` is one of `LOCALES`
   (`blizzard.constants.ts`) and defaults to `en_US`.
@@ -959,6 +963,11 @@ drustvar.com's "flavor of the month".
 (`src/pve/character/`). One character, from Raider.io's `characters/profile`, with per-boss
 kills from Blizzard's `encounters/raids`.
 
+- **`hasPvPData`** (`OtherModePresence.hasPvp`), on every answer, widgets too: whether
+  `characters` has the character in its region's current PvP season, not hidden. Found by
+  `searchName` through `character_search` (Raider.io names no Blizzard id), then matched on
+  the exact realm and name. Always false in `cn`. Read on every answer, never cached; the
+  front end turns off the PvP toggle when false. A failed read answers true.
 - **Parameters.** Region (`cn` too), realm slug and name are required, with the same rules as
   PvP (`src/characters/dto/character-identity.ts`). There is no locale: Raider.io answers in
   English and the front end translates.

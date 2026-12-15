@@ -168,6 +168,12 @@ export interface PvpCharacterResponse {
    */
   accountId: string | null;
   /**
+   * Whether the character is on its region's current Mythic+ board in
+   * Rankwarden, read on every answer: when false, the front end turns off the
+   * toggle to the PvE page.
+   */
+  hasPvEData: boolean;
+  /**
    * Every character of the account on a current PvP ladder, any region, with
    * its full standing on every ladder: this one first (`current: true`), then
    * best rating first. Hidden players left out. Only when `accountId` is set.

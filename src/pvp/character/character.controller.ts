@@ -118,6 +118,7 @@ const EXAMPLE: PvpCharacterResponse = {
     },
   ],
   accountId: 'q7Xk2mP9vR4sT1wY8zB3cD',
+  hasPvEData: true,
   alts: [
     {
       region: 'us',
@@ -245,7 +246,9 @@ export class PvpCharacterController {
       'Profile, ratings on every ladder played this season, talents, PvP talents, stats, ' +
       'equipment, render URLs and the PvP titles the account earned, in the language asked ' +
       'for. Cached; `stale` is true when an expired copy is served because Blizzard could ' +
-      'not be asked. Read from Rankwarden on every answer: `accountId`, the player account ' +
+      'not be asked. Read from Rankwarden on every answer: `hasPvEData`, whether the ' +
+      "character is on its region's current Mythic+ board (false: turn off the PvE toggle); " +
+      '`accountId`, the player account ' +
       'the character is linked to (null when none), and, only when it is set, `alts`: every ' +
       'character of the account on a current PvP ladder, this one first (`current: true`), ' +
       'then best rating first, each with its profile, `lastLoginAt` and every ladder it is on ' +

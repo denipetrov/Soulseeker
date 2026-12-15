@@ -7,6 +7,7 @@ import { BudgetSpentException } from '../../common/quota/budget-spent.exception.
 import { budgetErrorOf } from '../../common/quota/request-budget.js';
 import { describeError } from '../../common/utils/errors.js';
 import { AccountAlts, type PvpAlt } from '../../characters/account-alts.service.js';
+import { OtherModePresence } from '../../characters/other-mode.service.js';
 import type { CharacterDocument } from '../../characters/entities/character.entity.js';
 import type { Env } from '../../config/env.schema.js';
 import { Collections } from '../../database/collections.js';
@@ -60,6 +61,7 @@ export class PvpCharacterService {
     private readonly flights: SharedFlight,
     private readonly hidden: HiddenList,
     private readonly alts: AccountAlts,
+    private readonly presence: OtherModePresence,
     config: ConfigService<Env, true>,
   ) {
     const ttlSeconds = config.get('PVP_CHARACTER_CACHE_TTL_SECONDS', { infer: true });
@@ -83,7 +85,12 @@ export class PvpCharacterService {
     // into `previousRating`, so the answer must see it to be current.
     if (sync) await this.syncBeforeReading(sync);
 
-    return this.withStandings(response);
+    const [answer, hasPvEData] = await Promise.all([
+      this.withStandings(response),
+      this.presence.hasMplus(query.region, query.realmSlug, query.characterName),
+    ]);
+
+    return { ...answer, hasPvEData };
   }
 
   /**
