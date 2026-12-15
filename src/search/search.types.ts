@@ -35,6 +35,8 @@ export interface CharacterSuggestion {
 }
 
 export interface GuildSuggestion {
+  /** Raider.io's guild id: what `POST /pve/favorites` takes in `guilds`. */
+  id: number;
   name: string;
   region: string;
   realmSlug: string;

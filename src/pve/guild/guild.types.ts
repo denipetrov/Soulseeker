@@ -60,6 +60,11 @@ interface GuildAnswer {
 }
 
 export interface GuildSummaryResponse extends GuildAnswer {
+  /**
+   * Raider.io's guild id, from Rankwarden's `guilds`: what `POST /pve/favorites`
+   * takes. Null for a guild Rankwarden has never ranked.
+   */
+  guildId: number | null;
   guild: GuildBase;
   raidProgression: SummaryPart['raidProgression'];
   raidRankings: SummaryPart['raidRankings'];

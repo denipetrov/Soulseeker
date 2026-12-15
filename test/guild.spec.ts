@@ -217,6 +217,7 @@ describe('GET /guild', () => {
     expect(first.body).toEqual({
       region: 'eu',
       realmSlug: 'tarren-mill',
+      guildId: ECHO_ID,
       guild: {
         name: 'Echo',
         displayName: null,

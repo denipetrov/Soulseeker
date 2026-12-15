@@ -179,10 +179,12 @@ export class GuildService {
         return payload && summaryPartOf(payload, new Date());
       },
     );
+    const [guildId = null] = await this.boards.guildIds(query);
 
     return {
       region: query.region,
       realmSlug: query.realmSlug,
+      guildId,
       guild: part.guild,
       raidProgression: part.raidProgression,
       raidRankings: part.raidRankings,

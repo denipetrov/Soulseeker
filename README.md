@@ -121,7 +121,7 @@ All need a token except health, `/oidc` and the Battle.net login redirects
 | `GET /session` | Who the token says the caller is; the BattleTag for a Battle.net login |
 | `GET /me/characters` | The logged-in user's WoW characters in us, eu, kr and tw (scope `account`; 403 for anonymous tokens), each with its current PvP and Mythic+ standing from Rankwarden, or `accessible: false` when Rankwarden has neither. Also links them to the account in Rankwarden |
 | `GET /health`, `GET /health/ready` | Liveness; readiness (503 if MongoDB or Redis is down) |
-| `GET /search/suggestions?type=pvp&q=biba` | Name suggestions while typing: PvP characters, or Mythic+ characters and guilds |
+| `GET /search/suggestions?type=pvp&q=biba` | Name suggestions while typing: PvP characters, or Mythic+ characters and guilds (with their `id`) |
 
 **PvP**
 
@@ -136,6 +136,7 @@ All need a token except health, `/oidc` and the Battle.net login redirects
 | `GET /pvp/spec-representation?region=eu&bracket=3v3&rating=2100&date=latest` | Spec shares at a rating on one day; `returnAvailableDates=true` for the calendar (the last 30 days with data) |
 | `GET /pvp/spec-representation/history?region=eu&bracket=shuffle&rating=2100` | The last 31 days of spec shares |
 | `GET /pvp/character?region=us&realmSlug=tichondrius&characterName=Petkick` | One character from Blizzard; syncs ratings to Rankwarden. `hasPvEData` (on a current Mythic+ board), `accountId` and, when linked, `alts` (every PvP character of the account, each with its full standing on every ladder) |
+| `POST /pvp/favorites` `{ characters: [{ region, realmSlug, characterName }] }` | Up to 50 favorite characters, from Rankwarden: profile and every rated ladder this season; `notFound` for the rest |
 
 Every PvP board also takes `region=world`: all regions together.
 
@@ -153,7 +154,8 @@ Blizzard's id (`classId`, `specId`, `raceId`, `heroTalentId`), the same on PvP a
 | Route | Purpose |
 | --- | --- |
 | `GET /pve/character?region=us&realmSlug=illidan&characterName=Bondd` | One character from Raider.io (whole page, or `raidProgression` / `mplusSeasonScore`); syncs runs. `hasPvPData` (on a current PvP ladder); the whole page has `accountId` and, when linked, `alts` (every Mythic+ character of the account, with score and best runs) |
-| `GET /pve/guild?region=eu&realmSlug=tarren-mill&guildName=Echo` | One guild widget: summary, `showFullRoster`, a raid, or one boss kill |
+| `GET /pve/guild?region=eu&realmSlug=tarren-mill&guildName=Echo` | One guild widget: summary (with `guildId`), `showFullRoster`, a raid, or one boss kill |
+| `POST /pve/favorites` `{ characters: [...], guilds: [1047044] }` | Up to 50 favorite characters (as on PvP) and 50 guilds (by id), from Rankwarden: each character's current Mythic+ standing, each guild's standing on the current raid's boards |
 | `GET /pve/raids` | Every catalogued raid |
 | `GET /pve/raid?raidSlug=current&region=world&difficulty=mythic` | One raid's top 100 guilds |
 | `GET /pve/bosses?region=world&raidSlug=current&top=10` | The first guilds to kill each boss |

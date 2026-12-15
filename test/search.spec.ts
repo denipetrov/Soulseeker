@@ -185,6 +185,7 @@ describe('GET /search/suggestions', () => {
     expect(body.characters[0]).toMatchObject({ heroTalents: null, faction: 'alliance' });
     expect(body.guilds).toEqual([
       {
+        id: expect.any(Number),
         name: 'Bíbà Club',
         region: 'eu',
         realmSlug: 'blackhand',
@@ -193,6 +194,7 @@ describe('GET /search/suggestions', () => {
         logo: 'https://cdn.raiderio.net/images/site/horde_icon4.png',
       },
       {
+        id: expect.any(Number),
         name: 'Bibalogoless',
         region: 'eu',
         realmSlug: 'blackhand',

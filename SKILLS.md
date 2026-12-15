@@ -340,7 +340,8 @@ replicas at once cost twice the budget and was synced to Rankwarden twice, which
   - PvP characters Rankwarden has not enriched yet answer null for class, spec, race
     and realm name.
   - Faction is lowercased for both.
-  - Guilds carry `faction` (lowercase, as on characters; null when not stored) and `logo`: Raider.io's image URL as Rankwarden stores it on `guilds`
+  - Guilds carry `id` (Raider.io's, what `/pve/favorites` takes), `faction` (lowercase, as
+    on characters; null when not stored) and `logo`: Raider.io's image URL as Rankwarden stores it on `guilds`
     (`https://cdn.raiderio.net/images/...`), null when it has none. It is the same field
     `GuildRefs` gives the raid and boss boards.
 - **Cache.** Whole answers are cached in Redis per type and prefix for
@@ -868,6 +869,48 @@ drustvar.com's "flavor of the month".
   the newer one wins.
 - **404** only when the whole window is empty.
 
+### Favorites
+
+`POST /pvp/favorites` and `POST /pve/favorites` (`src/pvp/favorites/`, `src/pve/favorites/`;
+added 15 December 2026). A list the front end keeps, answered whole from Rankwarden in one
+call. Read on every call, never cached, and Blizzard and Raider.io are never asked. Both
+answer 200, not 201: they read, they create nothing.
+
+- **Why a body, not a query.** 50 characters with long realm slugs or Korean, Taiwanese
+  or Chinese names (9 bytes a letter URL-encoded) reach 6–7 KB of URL, near nginx's 8 KB
+  default for the request line. Every call carries a Bearer token, so a `GET` would not be
+  cached by browsers or CDNs anyway. CORS already allows `POST` and `content-type`. The
+  body is documented in Swagger by `ApiZodBody` (`src/docs/zod-openapi.ts`).
+- **Characters, the same on both.** `characters: [{ region, realmSlug, characterName }]`,
+  at most 50 (`favoriteCharactersSchema`, `src/characters/dto/favorite-keys.ts`), validated
+  as on the character pages. Any case; the name is NFC-normalised and lowercased, so each
+  comes back with `key` (`region/realmSlug/name`) exactly as `mplusCharacterKey` builds
+  it. Duplicates count once. PvP takes `us`, `eu`, `kr`, `tw`; PvE `cn` too. Not
+  Blizzard's character id: `mplus_characters` has none, so both modes share the one
+  identity they both store.
+- **Guilds, PvE only.** `guilds: [id]`, Raider.io ids, at most 50. The front end gets them
+  from the guild suggestions' `id` and the guild summary's `guildId`.
+- **Answer.** Found ones in the order asked; the rest in `notFound` (PvE:
+  `{ characters, guilds }`). Not found = not in the region's current season, hidden, or
+  never stored. Both lists default to empty; an empty body answers empty, not 400.
+- **PvP read.** One `find` on `characters`: `$or` per region of `{ region, seasonId,
+  searchName $in }`, hinted `character_search`, then matched on the exact realm and name
+  (as `OtherModePresence.hasPvp`). Two documents of one name and realm in a season (a
+  character deleted and remade): the one written last. Each answer is `pvpAltOf` (profile
+  and every rated ladder, as on alts) plus `key`, `seasonId`, `accountId`, `guild`,
+  `title`, item levels and `updatedAt`. On the real data: 3 documents read for 2 found.
+- **PvE characters.** One `find` on `mplus_characters` by `{ season, key $in }`
+  (`mplus_character_identity`). Each is `mplusAltOf` plus `key`, `accountId`,
+  `rioCharacterId` and `updatedAt`.
+- **PvE guilds.** `guilds` by `id $in` (`guild_identity`), then one aggregation of the
+  catalogue's current raid (`PveCatalogue.currentRaid`, answered as `raid`): `$filter`
+  keeps only the asked guilds' rows of the `world` board and of their regions' boards, at
+  every difficulty, so the ~180 KB boards stay in the database (on the real data: 14 KB,
+  4 ms). `progress` per difficulty, hardest first, only where the guild is on a board:
+  `worldRank` from `world`; `regionRank`, pulls and kills from the region's board (it
+  reaches further down) else from `world`'s row; `bossesDefeated` counts the kills. Boards
+  keep the top hundred, so most guilds have `progress: []`.
+
 ### PvP character
 
 `GET /pvp/character?region=&realmSlug=&characterName=[&locale=en_US][&forceRefresh=true]`
@@ -1100,7 +1143,9 @@ kills from Blizzard's `encounters/raids`.
   - **The guild's id.** Raider.io's guild profile has none, and the boards are keyed by it,
     so it is looked up in `guilds` by `searchNameOf(guildName)`, region and realm slug
     (`guild_search`, also the hidden-guild check). A guild Rankwarden never stored is on
-    no board: every figure below is null, with no further read.
+    no board: every figure below is null, with no further read. The summary answers it as
+    `guildId` (the first, if two names fold alike; null when unknown), for the front end
+    to save the guild as a favorite.
   - **`encounters[].worldRank` / `regionRank`** on the raid-encounters widget: the guild's
     `rank` on the boss's world and region boards at that difficulty, from `bosses`
     (`bossRankings.<board>.<difficulty>`, first 50 guilds each; one `find` by `raidSlug`).
@@ -1767,6 +1812,7 @@ out of every answer, and changes the list only through Rankwarden.
   - **In the query**, so totals and paging stay exact: search (PvP `$nor` by id; M+ `key
     $nin`; guilds `id $nin`), `/pvp/leaderboard` live and archived, `/pvp/cutoffs` counts and
     lists, and `/pve/mplus-leaderboard` (`key $nin`, live and archive both carry `key`).
+    Favorites (`hidden: { $ne: true }` on the read, then the list) answer them `notFound`.
   - **At serve time**, so cached answers follow the list at once:
     - runs (`anonymizeStoredRoster`), and run details and boss kills
       (`anonymizeRaiderIoRoster`);
@@ -1997,6 +2043,7 @@ Each endpoint has one integration file:
 | `region=world` on PvP | `test/pvp-world.spec.ts` |
 | `/pve/character` | `test/pve-character.spec.ts` |
 | `/pve/guild` | `test/guild.spec.ts` |
+| `/pvp/favorites`, `/pve/favorites` | `test/favorites.spec.ts` |
 | PvE catalogue | `test/pve-catalogue.spec.ts` |
 | `/pve/raids`, `/pve/raid`, `/pve/bosses` | `test/pve-raids.spec.ts`, `test/pve-raid.spec.ts`, `test/pve-bosses.spec.ts` |
 | `/pve/mplus-seasons` | `test/pve-mplus-seasons.spec.ts` |

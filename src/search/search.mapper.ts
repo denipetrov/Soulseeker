@@ -36,6 +36,7 @@ export const MPLUS_CHARACTER_PROJECTION = {
 
 export const GUILD_PROJECTION = {
   _id: 0,
+  id: 1,
   name: 1,
   region: 1,
   realm: 1,
@@ -99,9 +100,10 @@ export function mplusCharacterSuggestion(
 }
 
 export function guildSuggestion(
-  doc: Pick<GuildDocument, 'name' | 'region' | 'realm' | 'faction' | 'logo'>,
+  doc: Pick<GuildDocument, 'id' | 'name' | 'region' | 'realm' | 'faction' | 'logo'>,
 ): GuildSuggestion {
   return {
+    id: doc.id,
     name: doc.name,
     region: doc.region,
     realmSlug: doc.realm.slug,

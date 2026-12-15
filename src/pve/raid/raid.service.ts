@@ -107,6 +107,15 @@ function ranking(row: RaidRankedGuild, guild: GuildRef): RaidRanking {
     rank: row.rank,
     regionRank: row.regionRank ?? null,
     guild,
+    ...encountersOf(row),
+  };
+}
+
+/** A board row's pulls and kills, dates as ISO strings. */
+export function encountersOf(
+  row: Pick<RaidRankedGuild, 'encountersPulled' | 'encountersDefeated'>,
+): Pick<RaidRanking, 'encountersPulled' | 'encountersDefeated'> {
+  return {
     encountersPulled: (row.encountersPulled ?? []).map((pull) => ({
       encounterId: pull.encounterId ?? null,
       slug: pull.slug,

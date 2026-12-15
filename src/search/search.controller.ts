@@ -39,6 +39,7 @@ const EXAMPLE: SuggestionsResponse = {
   ],
   guilds: [
     {
+      id: 316123,
       name: 'Bad Call',
       region: 'eu',
       realmSlug: 'blackhand',

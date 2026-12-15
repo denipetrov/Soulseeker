@@ -9,6 +9,8 @@ import { BossesController } from './bosses/bosses.controller.js';
 import { BossesService } from './bosses/bosses.service.js';
 import { PveCharacterController } from './character/character.controller.js';
 import { PveCharacterService } from './character/character.service.js';
+import { PveFavoritesController } from './favorites/pve-favorites.controller.js';
+import { PveFavoritesService } from './favorites/pve-favorites.service.js';
 import { GuildController } from './guild/guild.controller.js';
 import { GuildBoards } from './guild/guild-boards.service.js';
 import { GuildService } from './guild/guild.service.js';
@@ -43,7 +45,8 @@ import { MplusSeasonResolver } from './shared/mplus-season.resolver.js';
  * the raid list and one raid's top guilds, from Rankwarden's `raids`; and each boss's first
  * kills, from its `bosses`; the Mythic+ character and run boards and the most played
  * compositions, spec representation and tier list; the Mythic+ seasons,
- * dungeons and affixes; and each Mythic+ season's rewards (titles and mounts).
+ * dungeons and affixes; each Mythic+ season's rewards (titles and mounts); and
+ * favorite characters and guilds, from Rankwarden.
  */
 @Module({
   imports: [RaiderIoModule, BlizzardModule, RankwardenModule, SeasonsModule, CharactersModule],
@@ -62,6 +65,7 @@ import { MplusSeasonResolver } from './shared/mplus-season.resolver.js';
     MplusRunController,
     MplusCutoffsController,
     MplusSeasonRewardsController,
+    PveFavoritesController,
   ],
   providers: [
     PveCharacterService,
@@ -81,6 +85,7 @@ import { MplusSeasonResolver } from './shared/mplus-season.resolver.js';
     MplusCutoffsService,
     MplusSeasonRewardsService,
     RaidRewardsService,
+    PveFavoritesService,
   ],
 })
 export class PveModule {}

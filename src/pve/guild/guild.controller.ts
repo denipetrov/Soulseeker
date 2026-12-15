@@ -38,6 +38,7 @@ const GUILD: GuildBase = {
 const SUMMARY: GuildSummaryResponse = {
   region: 'eu',
   realmSlug: 'tarren-mill',
+  guildId: 1047044,
   guild: GUILD,
   raidProgression: {
     'tier-mn-1': {
