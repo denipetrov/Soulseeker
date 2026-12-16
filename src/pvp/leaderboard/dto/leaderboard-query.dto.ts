@@ -4,11 +4,9 @@ import { requiredNumber } from '../../../common/pipes/required-number.js';
 
 import { CORE_BRACKETS, SPEC_FAMILIES } from '../../seasons/pvp-season.types.js';
 import { checkRoleFilters, roleSchema, subRoleSchema } from '../../roles.js';
-import { CLASSES } from '../../specs.js';
+import { classSchema } from '../../class.schema.js';
+import { isClass } from '../../specs.js';
 import { pvpBoardSchema } from '../../world.js';
-
-/** Class slugs; kept in `specs.ts` with the specs, re-exported for older imports. */
-export { CLASSES } from '../../specs.js';
 
 export const DEFAULT_PAGE_SIZE = 50;
 export const MAX_PAGE_SIZE = 100;
@@ -52,16 +50,7 @@ export const leaderboardQuerySchema = z
         enum: [...CORE_BRACKETS, ...SPEC_FAMILIES],
         example: '3v3',
       }),
-    class: z
-      .string()
-      .trim()
-      .toLowerCase()
-      .pipe(z.enum(CLASSES))
-      .optional()
-      .meta({
-        description: 'Class slug. Current season only, except to name an archived spec ladder.',
-        enum: [...CLASSES],
-      }),
+    class: classSchema('Class slug. Current season only, except to name an archived spec ladder.'),
     spec: slug
       .optional()
       .meta({ description: 'Spec slug, e.g. `fire`, `beastmastery`. Needs class.' }),
@@ -85,7 +74,7 @@ export const leaderboardQuerySchema = z
       const [ladderClass, ...rest] = bracket.slice(family.length + 1).split('-');
       const ladderSpec = rest.join('');
 
-      if (!(CLASSES as readonly string[]).includes(ladderClass ?? '') || !ladderSpec) {
+      if (!isClass(ladderClass ?? '') || !ladderSpec) {
         // Not echoed: an error message is no place to reflect what a client sent.
         ctx.addIssue({
           code: 'custom',
@@ -104,7 +93,7 @@ export const leaderboardQuerySchema = z
       }
 
       bracket = family;
-      cls = ladderClass as (typeof CLASSES)[number];
+      cls = ladderClass;
       spec = ladderSpec;
     }
 

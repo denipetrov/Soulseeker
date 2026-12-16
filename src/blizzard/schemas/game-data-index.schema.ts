@@ -30,3 +30,14 @@ export const keystoneAffixIndexSchema = z.looseObject({ affixes: z.array(named) 
 export const keystoneDungeonIndexSchema = z.looseObject({ dungeons: z.array(named) });
 export const journalInstanceIndexSchema = z.looseObject({ instances: z.array(named) });
 export const journalEncounterIndexSchema = z.looseObject({ encounters: z.array(named) });
+
+/**
+ * `data/wow/playable-specialization/{id}`: only its class and role are read.
+ * A spec Blizzard lists but has not released (Witch, Slayer, Inquisitor on
+ * 16 December 2026) answers 404 instead.
+ */
+export const playableSpecializationSchema = z.looseObject({
+  id: z.number().int(),
+  playable_class: z.looseObject({ id: z.number().int() }),
+  role: z.looseObject({ type: z.string() }),
+});

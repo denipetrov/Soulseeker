@@ -8,11 +8,9 @@ import type { Env } from '../../config/env.schema.js';
 import { Collections, type ReadCollection } from '../../database/collections.js';
 import { MongoService } from '../../database/mongo.service.js';
 import { CacheService } from '../../redis/cache.service.js';
-import { CLASSES } from '../leaderboard/dto/leaderboard-query.dto.js';
-import { classIdOf, specIdOf } from '../specs.js';
+import { allSpecs, classIdOf, classSlugs, specIdOf } from '../specs.js';
 import { PvpSeasonsService } from '../seasons/pvp-seasons.service.js';
 import { SPEC_FAMILIES, type PvpSeason } from '../seasons/pvp-season.types.js';
-import { SPECS_BY_CLASS } from '../specs.js';
 import { regionsOf, type PvpBoard } from '../world.js';
 import type { HeroTalentsQuery } from './dto/hero-talents-query.dto.js';
 import { specStats, treeOf, type TreeProfile } from './hero-talents.stats.js';
@@ -41,7 +39,7 @@ const PROFILE_PROJECTION = {
  * Which hero talent trees each spec's best players use, on one ladder family
  * of the current season.
  *
- * - For every spec of `SPECS_BY_CLASS`, its top `top` rows of the family's
+ * - For every spec of the spec table (`allSpecs`), its top `top` rows of the family's
  *   ratings collection, through `spec_board` (season, region, class, spec,
  *   rating) — forty short index walks, run together. On `world` the regions
  *   are `$in`, their ranges merged in rating order. On 2v2, 3v3 and RBG a
@@ -105,7 +103,8 @@ export class HeroTalentsService {
     const ratings = this.mongo.collection<RatingRow>(RATING_COLLECTIONS[query.bracket]);
     const perSpec = (SPEC_FAMILIES as readonly string[]).includes(query.bracket);
 
-    const pairs = CLASSES.flatMap((cls) => SPECS_BY_CLASS[cls].map((spec) => ({ cls, spec })));
+    // From the spec table, so a spec Blizzard adds is listed without a deploy.
+    const pairs = allSpecs().map((pair) => ({ cls: pair.class, spec: pair.spec }));
     const tops = await Promise.all(
       pairs.map(({ cls, spec }) => {
         const filter: Filter<RatingRow> = {
@@ -142,7 +141,7 @@ export class HeroTalentsService {
       seasonName: seasons[0]!.name,
       top: query.top,
       computedAt: new Date().toISOString(),
-      classes: CLASSES.map((cls) => ({
+      classes: classSlugs().map((cls) => ({
         class: cls,
         classId: classIdOf(cls),
         specs: stats.filter((_, i) => pairs[i]!.cls === cls),

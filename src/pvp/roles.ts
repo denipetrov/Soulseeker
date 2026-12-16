@@ -1,7 +1,7 @@
 import { SPECIALIZATIONS, SpecRole, SpecSubRole } from '@denipetrov/spirit-link/constants';
 import { z } from 'zod';
 
-import { ALL_SPECS, SPEC_IDS, type CLASSES } from './specs.js';
+import { allSpecs, specOf } from './specs.js';
 
 /** `tank`, `healer`, `dps`: spirit-link's `SpecRole`, as Raider.io and Rankwarden spell roles. */
 export const ROLES = Object.values(SpecRole);
@@ -18,27 +18,33 @@ export interface SpecPair {
 
 export interface SpecRoles {
   role: Role;
-  /** Null for tanks and healers. */
+  /**
+   * Null for tanks and healers, and for a damage spec spirit-link does not
+   * list yet: Blizzard has no melee and ranged, so a new one matches `role=dps`
+   * but neither sub-role until spirit-link adds it (`SpecsJob` logs it).
+   */
   subRole: SubRole | null;
 }
 
-const SPEC_SLUG_BY_ID = new Map(Object.entries(SPEC_IDS).map(([slug, id]) => [id, slug]));
-
-/**
- * Each spec's role and sub-role, by `class-spec` slug, from spirit-link's
- * `SPECIALIZATIONS` matched on Blizzard's spec id. spirit-link is the one list
- * shared with Rankwarden; the slugs are this service's.
- */
-export const SPEC_ROLES: ReadonlyMap<string, SpecRoles> = new Map(
-  SPECIALIZATIONS.flatMap((spec) => {
-    const slug = SPEC_SLUG_BY_ID.get(spec.id);
-    return slug ? [[slug, { role: spec.role, subRole: spec.subRole }] as const] : [];
-  }),
+/** spirit-link's sub-role by Blizzard spec id: the only source of melee and ranged. */
+const SUB_ROLES_BY_ID = new Map<number, SubRole | null>(
+  SPECIALIZATIONS.map((spec) => [spec.id, spec.subRole ?? null]),
 );
 
-/** A spec's role and sub-role, or null for a pair spirit-link does not list. */
+/** Whether spirit-link knows a spec's sub-role: false for a damage spec newer than it. */
+export const hasSubRole = (specId: number): boolean => SUB_ROLES_BY_ID.has(specId);
+
+/**
+ * A spec's role, from the spec table (Blizzard's, `SpecsJob`), and its
+ * sub-role, from spirit-link by Blizzard's spec id; null for an unknown pair.
+ */
 export function rolesOf(cls: string, spec: string): SpecRoles | null {
-  return SPEC_ROLES.get(`${cls}-${spec}`) ?? null;
+  const entry = specOf(cls, spec);
+  if (!entry) return null;
+
+  const subRole = entry.role === SpecRole.Dps ? (SUB_ROLES_BY_ID.get(entry.id) ?? null) : null;
+
+  return { role: entry.role, subRole };
 }
 
 /**
@@ -50,7 +56,7 @@ export function specsMatching(filter: {
   role?: Role | null;
   subRole?: SubRole | null;
 }): SpecPair[] {
-  return ALL_SPECS.filter((pair) => {
+  return allSpecs().filter((pair) => {
     if (filter.class && pair.class !== filter.class) return false;
     const roles = rolesOf(pair.class, pair.spec);
     if (!roles) return false;
@@ -91,7 +97,7 @@ export const subRoleSchema = z
  */
 export function checkRoleFilters(
   query: {
-    class?: (typeof CLASSES)[number] | null;
+    class?: string | null;
     spec?: string | null;
     role?: Role | null;
     subRole?: SubRole | null;

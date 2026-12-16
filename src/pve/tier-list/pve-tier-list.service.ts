@@ -6,7 +6,7 @@ import type { MplusCharacterDocument } from '../../characters/entities/mplus-cha
 import type { Env } from '../../config/env.schema.js';
 import { Collections, MplusBoardIndexes } from '../../database/collections.js';
 import { MongoService } from '../../database/mongo.service.js';
-import { ALL_SPECS, classSlugOf, specSlugOf } from '../../pvp/specs.js';
+import { allSpecs, classSlugOf, specSlugOf } from '../../pvp/specs.js';
 import {
   scoreTierList,
   TOP_ROWS,
@@ -23,8 +23,6 @@ import type { PveTierListResponse } from './pve-tier-list.types.js';
 
 /** Keystone Master: the Mythic+ counterpart of the PvP tier list's 1500 rating. */
 export const MPLUS_MIN_SCORE = 2_000;
-
-const LISTED = new Set(ALL_SPECS.map((entry) => `${entry.class}-${entry.spec}`));
 
 /**
  * How good each spec is in the current Mythic+ season, as S to D tiers, by the
@@ -43,8 +41,9 @@ const LISTED = new Set(ALL_SPECS.map((entry) => `${entry.class}-${entry.spec}`))
  *   over one dungeon, against 3,691 over all eight), so counting them would
  *   rank specs by Rankwarden's coverage, not by how they play.
  *
- * Every spec of `ALL_SPECS` is listed; a spec the data has that the list does
- * not is scored too, and logged. Cached for `TIER_LIST_CACHE_TTL_SECONDS`.
+ * Every spec of the spec table (`allSpecs`) is listed; a class or spec id the
+ * table lacks cannot be named, so it is logged and left out. Cached for
+ * `TIER_LIST_CACHE_TTL_SECONDS`.
  */
 @Injectable()
 export class PveTierListService {
@@ -124,25 +123,32 @@ export class PveTierListService {
       this.catalogue.mplusSeason(season),
     ]);
 
-    const refs: SpecRef[] = top.map(({ profile }) => ({
-      class: classSlugOf(profile.classId),
-      spec: specSlugOf(profile.specId),
-    }));
+    // Rankwarden stores ids, not slugs: an id the spec table lacks cannot be
+    // scored, so it is logged rather than dropped unseen.
+    const unknown = new Set<string>();
+    const slugsOf = (classId: number, specId: number | null) => {
+      const cls = classSlugOf(classId);
+      const spec = specSlugOf(specId);
+      if (specId !== null && (!cls || !spec)) unknown.add(`${classId}/${specId}`);
+      return { cls, spec };
+    };
+    const refs: SpecRef[] = top.map(({ profile }) => {
+      const { cls, spec } = slugsOf(profile.classId, profile.specId);
+      return { class: cls, spec };
+    });
     const groups: SpecGroup[] = grouped.flatMap(({ _id, count, avg }) => {
-      const cls = classSlugOf(_id.classId);
-      const spec = specSlugOf(_id.specId);
+      const { cls, spec } = slugsOf(_id.classId, _id.specId);
       return cls && spec ? [{ class: cls, spec, count, averageRating: avg }] : [];
     });
-
-    const specs = scoreTierList(refs, groups, ALL_SPECS, MPLUS_MIN_SCORE);
-    if (specs.length === 0) return null;
-
-    const unlisted = specs.map((s) => `${s.class}-${s.spec}`).filter((key) => !LISTED.has(key));
-    if (unlisted.length > 0) {
+    if (unknown.size > 0) {
       this.logger.warn(
-        `${region} ${season} has specs missing from src/pvp/specs.ts: ${unlisted.join(', ')}`,
+        `${region} ${season} has class/spec ids missing from the spec table, not scored: ` +
+          [...unknown].join(', '),
       );
     }
+
+    const specs = scoreTierList(refs, groups, allSpecs(), MPLUS_MIN_SCORE);
+    if (specs.length === 0) return null;
 
     return {
       region,

@@ -7,7 +7,7 @@ import type { Env } from '../../config/env.schema.js';
 import { Collections, MplusBoardIndexes, type MplusBoardKind } from '../../database/collections.js';
 import { MongoService } from '../../database/mongo.service.js';
 import { specsMatching } from '../../pvp/roles.js';
-import { CLASS_IDS, SPEC_IDS } from '../../pvp/specs.js';
+import { classIdOf, specIdOf } from '../../pvp/specs.js';
 import { RAIDERIO_REGIONS } from '../../raiderio/raiderio.constants.js';
 import { HiddenList } from '../../hidden/hidden-list.service.js';
 import { CacheService } from '../../redis/cache.service.js';
@@ -126,12 +126,12 @@ export class MplusLeaderboardService {
       // Spec ids are unique across classes, so the class is in the ids already;
       // and a sub-role is always dps.
       filter['profile.specId'] = {
-        $in: specsMatching(query).map((pair) => SPEC_IDS[`${pair.class}-${pair.spec}`]!),
+        $in: specsMatching(query).map((pair) => specIdOf(pair.class, pair.spec)!),
       };
     } else {
-      if (query.class) filter['profile.classId'] = CLASS_IDS[query.class];
-      if (query.class && query.spec)
-        filter['profile.specId'] = SPEC_IDS[`${query.class}-${query.spec}`];
+      // Both known: the query was checked against the same spec table.
+      if (query.class) filter['profile.classId'] = classIdOf(query.class)!;
+      if (query.class && query.spec) filter['profile.specId'] = specIdOf(query.class, query.spec)!;
       if (query.role) filter['profile.role'] = query.role;
     }
 

@@ -277,6 +277,11 @@ export const envSchema = z.object({
     'data/wow/playable-specialization/index',
     [],
   ),
+  /** One specialization's class and role, for the spec table (`SpecsJob`). */
+  BLIZZARD_PATH_PLAYABLE_SPECIALIZATION: pathTemplate(
+    'data/wow/playable-specialization/{specializationId}',
+    ['specializationId'],
+  ),
   BLIZZARD_PATH_PLAYABLE_RACES: pathTemplate('data/wow/playable-race/index', []),
   BLIZZARD_PATH_TALENT_TREES: pathTemplate('data/wow/talent-tree/index', []),
   BLIZZARD_PATH_KEYSTONE_AFFIXES: pathTemplate('data/wow/keystone-affix/index', []),
@@ -540,6 +545,17 @@ export const envSchema = z.object({
   BOSS_ICONS_ENABLED: flag('true'),
   BOSS_ICONS_REFRESH_SECONDS: positiveInt(86_400),
   BOSS_ICONS_RETRY_SECONDS: positiveInt(3_600),
+  /**
+   * Blizzard's classes and specs, read into Redis (`SpecsJob`) so a class or
+   * spec Blizzard adds is validated, filtered and listed without a deploy:
+   * one pass every `SPECS_REFRESH_SECONDS` (a day) across every replica. Each
+   * replica takes the stored table, and looks whether a pass is due, at
+   * start-up and every `SPECS_RETRY_SECONDS` (an hour). Off in tests, which
+   * run on spirit-link's list.
+   */
+  SPECS_ENABLED: flag('true'),
+  SPECS_REFRESH_SECONDS: positiveInt(86_400),
+  SPECS_RETRY_SECONDS: positiveInt(3_600),
   /**
    * How long the translated names (`/i18n/names`) count as fresh. They change
    * only with a patch, and a rebuild costs 8 Blizzard requests.

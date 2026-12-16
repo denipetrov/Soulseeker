@@ -80,7 +80,8 @@ Same as Rankwarden, on purpose: Node 24 (engines ≥ 22), TypeScript 6 strict ES
 `@denipetrov/spirit-link` 0.6: `logLevelsFor`, `withRunId`, `RunLogger`,
 `DependencyHealth`, `probeObservation`, `worstOf`, `hostOf`; `searchNameOf`
 (`/search`); `REPRESENTATION_MIN_RATINGS`, `RaidDifficulty`, and (0.6) `SPECIALIZATIONS`,
-`SpecRole` and `SpecSubRole` (`/constants`), which the role filters (§7) are built on.
+`SpecRole` and `SpecSubRole` (`/constants`): the spec table's seed and the only source
+of melee and ranged (§7, The spec table).
 `@denipetrov/blizz-auth` 0.1: the Blizzard OAuth token for the upstream.
 
 ## 2. Module map
@@ -98,6 +99,7 @@ Same as Rankwarden, on purpose: Node 24 (engines ≥ 22), TypeScript 6 strict ES
 | `SeasonsModule` | `CurrentSeasons` (PvP and M+ current season per region, 60 s in memory), `PveCatalogue` (raids and M+ seasons, in Redis), `BossIcons` (boss icon URLs, in Redis) |
 | `SearchModule` | `/search/suggestions` |
 | `PvpModule` | every `/pvp/*` route; `PvpSeasonsService`, `BoardEnricher`, `PvpSeasonRewardsService` |
+| `SpecsModule` | `SpecsJob`: Blizzard's classes and specs into the spec table, daily |
 | `PveModule` | every `/pve/*` route; `MplusSeasonResolver`, `GuildRefs`, `MplusSeasonsService`, `MplusRunsService`, `MplusSeasonRewardsService`, `BossIconsJob` (daily boss icon pass) |
 | `CharactersModule` | read-side entities (`src/characters/entities/`) and the shared identity DTO |
 | `NewsModule` | `/news/*`; `ForumApi` (Blizzard's forums, one post at a time), `NewsService` |
@@ -462,17 +464,57 @@ the regions a board covers. The character page is one character, so it has none.
   world Shuffle.
 - Tests: `test/pvp-world.spec.ts`, with EU and US fixtures sharing a character id.
 
+### The spec table
+
+Every class and spec this service knows, in `src/pvp/specs.ts`: what validation, the role
+filters, the tier lists, hero talents and every id ↔ slug lookup read. Kept in step with
+Blizzard at runtime, so a class or spec Blizzard adds needs no deploy.
+
+- **Shape.** Classes `{ id, slug, name }` and specs `{ id, slug, name, classId, class,
+  role }`. Slugs are the English name in lowercase letters (`slugOfName`: `Death Knight` →
+  `deathknight`, `Beast Mastery` → `beastmastery`), as Rankwarden spells them.
+- **Seed.** spirit-link's `SPECIALIZATIONS` (13 classes, 40 specs): the table until
+  Blizzard's is read, and its floor. `useSpecTable` lays Blizzard's over it by id, so the
+  table never shrinks below spirit-link's.
+- **Reading it.** Functions, never constants, so a caller always sees the current table:
+  `classSlugs()`, `isClass()`, `specsOf(class)`, `allSpecs()`, `classSlugOf(id)`,
+  `specSlugOf(id)`, `classIdOf(slug)`, `specIdOf(class, spec)`, `specOf(class, spec)`,
+  `specByNames(className, specName)` (Raider.io's English names, for `/pve/character`).
+  The query schemas use `classSchema` (`src/pvp/class.schema.ts`), a check against the
+  table when the request arrives ("is not a known class"); Swagger lists the classes
+  known at start.
+- **`SpecsJob`** (`src/specs/specs.job.ts`, in `SpecsModule`).
+  - Each replica, at start-up and every `SPECS_RETRY_SECONDS` (an hour), takes the table
+    from Redis (`ss:cache:game:specs`, 30 days) and runs a pass if it wins the day's
+    claim (`SET NX` on `ss:job:specs`, `SPECS_REFRESH_SECONDS`). A failed pass releases
+    the claim and leaves the stored table alone.
+  - A pass reads Blizzard's class and spec indexes (`BLIZZARD_PATH_PLAYABLE_CLASSES`,
+    `…_SPECIALIZATIONS`). A spec spirit-link has is taken from it; only a spec it lacks
+    costs a record (`BLIZZARD_PATH_PLAYABLE_SPECIALIZATION`) for its class and role, four
+    at a time. A spec counts only with a class Blizzard lists.
+  - On 16 December 2026: 5 requests, 1.5 s, 13 classes and 40 specs, the same as
+    spirit-link (names too). Blizzard also lists Witch, Slayer and Inquisitor (1496–1498)
+    but answers 404 for their records: not released, so not taken, and asked again each
+    pass until they are.
+  - `SPECS_ENABLED=false` (the tests) keeps spirit-link's list.
+- **What Blizzard cannot give: melee and ranged.** Its record has a role (tank, healer,
+  damage) but no sub-role. A damage spec spirit-link lacks matches `role=dps` but neither
+  `subRole`, and each pass logs it at warn until a spirit-link release lists it.
+- **Gaps that remain.** A new race needs `src/characters/races.ts`; a PvP role modifier
+  for a new role mix needs `tier-list.modifiers.ts`.
+- **Tests.** `src/pvp/specs.spec.ts`, `src/pvp/roles.spec.ts` (a new damage spec without a
+  sub-role) and `test/specs.spec.ts` (a new class accepted by the filters after a pass,
+  one replica asking Blizzard, a failed pass).
+
 ### Role and sub-role filters
 
 `/pvp/leaderboard`, `/pvp/cutoffs` and `/pve/mplus-leaderboard` take `role` (`tank`,
 `healer`, `dps`) and `subRole` (`melee`, `ranged`). Everything shared is in
 `src/pvp/roles.ts`; its unit tests are `src/pvp/roles.spec.ts`.
 
-- **Source.** spirit-link's `SPECIALIZATIONS` gives each spec, by Blizzard spec id, its
-  `role` and `subRole` (null for tanks and healers). `SPEC_ROLES` maps that onto this
-  service's `class-spec` slugs through `SPEC_IDS`. A unit test checks that all 40 pairs
-  in `ALL_SPECS` have a role, and that every spirit-link spec has a slug. A spec added to
-  the game needs both lists updated.
+- **Source.** `rolesOf(class, spec)`: the role from the spec table (Blizzard's), the
+  `subRole` from spirit-link's `SPECIALIZATIONS` by Blizzard spec id (null for tanks and
+  healers, and for a damage spec spirit-link does not list yet). See The spec table.
 - **Counts:** 6 tanks, 7 healers, 13 melee, 14 ranged (27 dps).
 - **`specsMatching({ class, role, subRole })`** gives the class and spec pairs a filter
   names. Always use it: pairs, never spec names. Frost is melee for a death knight and
@@ -484,9 +526,6 @@ the regions a board covers. The character page is one character, so it has none.
   - a `class` with no spec of the role ("has no tank spec").
   - `subRole` alone means dps.
 - **Answers** echo `role` and `subRole`, null when not given.
-- **Import order.** `CLASSES` lives in `src/pvp/specs.ts`, re-exported from the
-  leaderboard schema, so the schemas can import `roles.ts` without a cycle (`specs.ts` used
-  to import `CLASSES` from that schema).
 - **Query shapes, measured on the local data (2026-11-19).**
   - PvP rows: `$or` of `{ class, spec }` pairs. Each branch walks `spec_board`, and MongoDB
     merges them in rating order (SORT_MERGE), reading index keys only. US Shuffle melee:
@@ -502,7 +541,7 @@ Wherever an answer names a class, spec, race or hero talent tree, it carries Bli
 beside it, so the front end keys everything on one id (added 2026-11-19).
 
 - **Helpers.** `classIdOf(slug)` and `specIdOf(classSlug, specSlug)` (`src/pvp/specs.ts`),
-  from `CLASS_IDS` / `SPEC_IDS`. Use them wherever a response is built from slugs.
+  from the spec table. Use them wherever a response is built from slugs.
 - **PvP entries** (leaderboard, cutoff characters, `currentEntry` in
   `leaderboard.mapper.ts`): `classId` and `specId` from the slugs. `raceId` comes from
   `profile.race.id`, and `heroTalentId` from the same tree as `heroTalents`
@@ -518,7 +557,7 @@ beside it, so the front end keys everything on one id (added 2026-11-19).
   M+ one reads `profile.classId/specId/raceId`. `heroTalentId` is always null for M+.
 - **`/pve/character`.** Raider.io gives names only. These are worked out per answer in
   `responseOf`, so cached pages carry them too:
-  - `classId` and `activeSpecId` come from spirit-link's `SPECIALIZATIONS`, by class and
+  - `classId` and `activeSpecId` come from the spec table (`specByNames`), by class and
     spec name together.
   - `raceId` comes from `raceIdOf(name, faction)` in `src/characters/races.ts`. Pandaren
     (25/26), Dracthyr (52/70), Earthen (85/84) and Haranir (86/91) are split by faction
@@ -740,14 +779,15 @@ current season's ladder from 0 to 100 and cuts the specs into tiers. Any family:
   - Each entry carries `role`, `baseScore` and `modifier` (1 for a role not listed, and
     always on Mythic+). The cache keys are `pvp:tiers:v2:…` and `pve:tiers:v2:…` since
     these fields were added.
-- **Specs.** Every pair in `ALL_SPECS` (`src/pvp/specs.ts`, 40 pairs by class) is always
+- **Specs.** Every pair of the spec table (`allSpecs()`, 40 pairs by class today) is always
   on the list, so a spec nobody plays (a tank spec on Shuffle) is not dropped: it scores 0
   on every factor and comes last.
   - A spec with no rows gets no points from the by-order factors, rather than sharing the
     bottom places with other empty specs.
-  - A spec found in the data but missing from the list (one Blizzard just added) is
-    still scored, and logged at warn, so the list can be updated. Keep `specs.ts` in step
-    with the game.
+  - A spec found in the data but missing from the table is still scored on PvP, and
+    logged at warn. On Mythic+ Rankwarden stores ids, so an id the table lacks cannot be
+    named: it is logged at warn ("class/spec ids missing from the spec table") and left
+    out. With `SpecsJob` either means Blizzard has not released the spec yet.
   - A spec only in the top rows, below 1500 (on an RBG ladder, where the top 5,000 reaches
     down to ~200), has `averageRating.value: null` and gets nothing there.
 - **Rounding.** `score` is rounded from the unrounded sum, so it can differ by 0.01 from
@@ -782,7 +822,7 @@ talent trees each spec's best players use, for a page like drustvar's hero-talen
 - **Parameters.** `region`: a region or `world`. `bracket`: `2v2`, `3v3`, `rbg`, `shuffle`
   or `blitz`. `top`: characters per spec, 1–500, default 50. Always the current season.
 - **Reads.**
-  - For every spec of `SPECS_BY_CLASS`, its top `top` rows of the family's ratings
+  - For every spec of the spec table, its top `top` rows of the family's ratings
     collection through `spec_board`: forty short index walks, run together. On `world` the
     regions are `$in` and merge by rating.
   - On 2v2, 3v3 and RBG a row's spec is the character's active one, known only once
@@ -1508,7 +1548,7 @@ party compositions among a board's best runs.
 - **Shape.** `{ region, season, current, dungeon, top, runs, compositions }`.
   - `runs` is the runs read (`top`, or fewer on a smaller board).
   - Each composition has `rank`, `count`, `share` (of `runs`, 0–1, four places) and
-    `members`. Each member has `class` and `spec` slugs (from `CLASS_IDS` / `SPEC_IDS`;
+    `members`. Each member has `class` and `spec` slugs (from the spec table;
     null for an unknown id), plus the stored `classId`, `className`, `specId`, `specName`
     and `role`.
 - **Reads.** One index walk of `top` runs, projected to `roster.classId`, `className`,
@@ -1560,7 +1600,7 @@ shape, applied to the current Mythic+ season.
   - top tier density 45, representation 35, average 20;
   - rank-based points;
   - the average weighed by count (50 phantom players at the floor);
-  - every `ALL_SPECS` spec listed;
+  - every spec of the spec table listed;
   - S/A/B/C/D lines at 10/25/30/25/10 %, moved to the widest drop within 2 specs.
   The only changes are the floor, a parameter (`floor`, default `MIN_RATING` 1500), and
   the role modifiers, which Mythic+ does not pass: every M+ entry has `modifier: 1`.
@@ -1641,9 +1681,9 @@ collections whole, and the season names of the two archives.
     `current: false` says so. The archive keeps only the top of each region (~4,750
     characters for season-mn-1).
   - A slug the catalogue does not know is a **404**.
-- **Filters** match the stored profile by Blizzard id: `profile.classId` (`CLASS_IDS`) and
-  `profile.specId` (`SPEC_IDS`, both in `src/pvp/specs.ts`, checked against every spec in
-  the data), and `profile.role` (`tank`, `healer`, `dps`).
+- **Filters** match the stored profile by Blizzard id: `profile.classId` (`classIdOf`) and
+  `profile.specId` (`specIdOf`, both from the spec table), and `profile.role` (`tank`,
+  `healer`, `dps`).
   - The slugs are the PvP endpoints'; the stored names (`Death Knight`, `Beast Mastery`)
     are never matched.
   - `spec` needs `class`, and must be one of its specs. A role or sub-role never comes
@@ -2027,7 +2067,9 @@ without starting. `.env.example` documents each one. Production refuses to start
 without `OIDC_JWKS`, without `OIDC_COOKIE_KEYS`, without `ACCOUNT_LINK_SECRET`, or with
 an `http://` issuer. Endpoint paths are configuration (`BLIZZARD_PATH_*`, `RAIDERIO_PATH_*`) with checked
 placeholders, as in Rankwarden. The boss icons job reads `BOSS_ICONS_ENABLED` (default
-`true`), `BOSS_ICONS_REFRESH_SECONDS` (86400) and `BOSS_ICONS_RETRY_SECONDS` (3600).
+`true`), `BOSS_ICONS_REFRESH_SECONDS` (86400) and `BOSS_ICONS_RETRY_SECONDS` (3600); the
+spec table job `SPECS_ENABLED`, `SPECS_REFRESH_SECONDS` (86400) and `SPECS_RETRY_SECONDS`
+(3600).
 
 ## 12. Test suite
 
@@ -2124,6 +2166,7 @@ Each endpoint has one integration file:
 | `/pve/character` | `test/pve-character.spec.ts` |
 | `/pve/guild` | `test/guild.spec.ts` |
 | `/pvp/favorites`, `/pve/favorites` | `test/favorites.spec.ts` |
+| Spec table and `SpecsJob` | `test/specs.spec.ts`, `src/pvp/specs.spec.ts` |
 | PvE catalogue | `test/pve-catalogue.spec.ts`, `test/season-rollover.spec.ts` (Mythic+ and PvP rollovers, the current raid) |
 | Boss icons job and store | `test/boss-icons.spec.ts`, `src/pve/boss-icons/boss-icons.matcher.spec.ts` |
 | `/pve/raids`, `/pve/raid`, `/pve/bosses` | `test/pve-raids.spec.ts`, `test/pve-raid.spec.ts`, `test/pve-bosses.spec.ts` |
@@ -2258,7 +2301,7 @@ Math.floor(Date.now() / 60000))`. The 503 test in `test/pve-mplus-run.spec.ts` d
   row 200,000.
 - **`world`.** Every PvP and M+ entry carries `region`. PvP world answers have
   `cutoff: null` and a `regionCutoffs` map.
-- **Tier lists.** Exactly the 40 pairs of `ALL_SPECS`; `score` in 0–100 and non-increasing;
+- **Tier lists.** Exactly the 40 pairs of the spec table; `score` in 0–100 and non-increasing;
   tier order S, A, B, C, D for the specs with `modifier: 1`; each line within 2 specs of
   its baseline (4/10/12/10/4 for 40). `score` = min(100, `baseScore` × `modifier`) ±0.01.
   On 2v2, 3v3 and Shuffle every tank has `modifier: 0.5` and, today, tier D; on RBG and

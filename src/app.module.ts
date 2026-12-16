@@ -14,6 +14,7 @@ import { PveModule } from './pve/pve.module.js';
 import { PvpModule } from './pvp/pvp.module.js';
 import { RedisModule } from './redis/redis.module.js';
 import { SearchModule } from './search/search.module.js';
+import { SpecsModule } from './specs/specs.module.js';
 import { TwitchModule } from './twitch/twitch.module.js';
 
 @Module({
@@ -33,6 +34,7 @@ import { TwitchModule } from './twitch/twitch.module.js';
     NewsModule,
     TwitchModule,
     HealthModule,
+    SpecsModule,
   ],
 })
 export class AppModule {}

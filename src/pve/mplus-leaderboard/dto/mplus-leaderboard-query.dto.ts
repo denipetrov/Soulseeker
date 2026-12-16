@@ -2,13 +2,13 @@ import { z } from 'zod';
 
 import { RAIDERIO_REGIONS } from '../../../raiderio/raiderio.constants.js';
 import {
-  CLASSES,
   DEFAULT_PAGE_SIZE,
   MAX_OFFSET,
   MAX_PAGE_SIZE,
 } from '../../../pvp/leaderboard/dto/leaderboard-query.dto.js';
 import { checkRoleFilters, ROLES, subRoleSchema } from '../../../pvp/roles.js';
-import { SPECS_BY_CLASS } from '../../../pvp/specs.js';
+import { classSchema } from '../../../pvp/class.schema.js';
+import { specsOf } from '../../../pvp/specs.js';
 import { slugSchema, WORLD } from '../../bosses/dto/bosses-query.dto.js';
 import { CURRENT_SEASON } from '../../shared/mplus-season.resolver.js';
 
@@ -48,13 +48,7 @@ export const mplusLeaderboardQuerySchema = z
         'season is read from the archive.',
       example: 'season-mn-2',
     }),
-    class: z
-      .string()
-      .trim()
-      .toLowerCase()
-      .pipe(z.enum(CLASSES))
-      .optional()
-      .meta({ description: 'Class slug.', enum: [...CLASSES] }),
+    class: classSchema('Class slug.'),
     spec: slugOf
       .optional()
       .meta({ description: 'Spec slug of `class`, e.g. `arcane`. Needs class; not with role.' }),
@@ -83,7 +77,7 @@ export const mplusLeaderboardQuerySchema = z
       ctx.addIssue({ code: 'custom', path: ['spec'], message: 'needs class' });
     }
     checkRoleFilters(query, ctx);
-    if (query.spec && query.class && !SPECS_BY_CLASS[query.class].includes(query.spec)) {
+    if (query.spec && query.class && !specsOf(query.class).includes(query.spec)) {
       ctx.addIssue({ code: 'custom', path: ['spec'], message: `is not a ${query.class} spec` });
     }
     if ((query.page - 1) * query.pageSize > MAX_OFFSET) {

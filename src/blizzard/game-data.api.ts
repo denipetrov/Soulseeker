@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { fillPath } from '../common/utils/path-template.js';
 import type { Env } from '../config/env.schema.js';
 import { isRegion, type NamespaceKind, type Region } from './blizzard.constants.js';
+import { BlizzardApiError } from './http/blizzard-api.error.js';
 import { BlizzardHttpService } from './http/blizzard-http.service.js';
 import {
   achievementIndexSchema,
@@ -19,6 +20,7 @@ import {
   playableClassIndexSchema,
   playableRaceIndexSchema,
   playableSpecializationIndexSchema,
+  playableSpecializationSchema,
   talentTreeIndexSchema,
   type NamedEntry,
 } from './schemas/game-data-index.schema.js';
@@ -88,6 +90,7 @@ export class GameDataApi {
   private readonly region: Region;
   private readonly paths: Record<GameDataIndex, string>;
   private readonly achievementPaths: { index: string; one: string; media: string };
+  private readonly specializationPath: string;
 
   constructor(
     private readonly http: BlizzardHttpService,
@@ -104,6 +107,9 @@ export class GameDataApi {
       one: config.get('BLIZZARD_PATH_ACHIEVEMENT', { infer: true }),
       media: config.get('BLIZZARD_PATH_ACHIEVEMENT_MEDIA', { infer: true }),
     };
+    this.specializationPath = config.get('BLIZZARD_PATH_PLAYABLE_SPECIALIZATION', {
+      infer: true,
+    });
   }
 
   /** One index's entries, each `{ id, name: { <locale>: <name> } }`. */
@@ -139,6 +145,26 @@ export class GameDataApi {
     );
 
     return achievementSchema.parse(payload).description ?? null;
+  }
+
+  /**
+   * One specialization's class id and role type (`TANK`, `HEALER`, `DAMAGE`);
+   * null when Blizzard has no such spec (404): one it lists but has not released.
+   */
+  async playableSpecialization(id: number): Promise<{ classId: number; role: string } | null> {
+    try {
+      const payload = await this.http.get(
+        this.region,
+        fillPath(this.specializationPath, { specializationId: id }),
+        { namespace: 'static', locale: null },
+      );
+      const spec = playableSpecializationSchema.parse(payload);
+
+      return { classId: spec.playable_class.id, role: spec.role.type };
+    } catch (error) {
+      if (error instanceof BlizzardApiError && error.isNotFound) return null;
+      throw error;
+    }
   }
 
   /** The URL of an achievement's icon on Blizzard's render server; null when it has none. */

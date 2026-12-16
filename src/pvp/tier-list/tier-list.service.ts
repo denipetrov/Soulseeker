@@ -10,7 +10,7 @@ import { CacheService } from '../../redis/cache.service.js';
 import { PvpSeasonsService } from '../seasons/pvp-seasons.service.js';
 import type { PvpSeason } from '../seasons/pvp-season.types.js';
 import { regionsOf, type PvpBoard } from '../world.js';
-import { ALL_SPECS } from '../specs.js';
+import { allSpecs, specOf } from '../specs.js';
 import type { TierListQuery } from './dto/tier-list-query.dto.js';
 import { PVP_ROLE_MODIFIERS } from './tier-list.modifiers.js';
 import {
@@ -30,8 +30,6 @@ const RATING_COLLECTIONS: Record<TierListQuery['bracket'], ReadCollection> = {
   blitz: Collections.RatingsBlitz,
 };
 
-const LISTED = new Set(ALL_SPECS.map((entry) => `${entry.class}-${entry.spec}`));
-
 /**
  * How good each spec is on one ladder of the current season, as S to D tiers
  * (`tier-list.scoring.ts` has the formula).
@@ -41,7 +39,7 @@ const LISTED = new Set(ALL_SPECS.map((entry) => `${entry.class}-${entry.spec}`))
  * - every row at or above 1500 grouped by spec, with its count and mean
  *   rating — ~63,000 rows on EU Shuffle, ~70 ms.
  *
- * Every spec of `ALL_SPECS` is on the list, a spec nobody plays at the
+ * Every spec of the spec table (`allSpecs`) is on the list, a spec nobody plays at the
  * bottom with 0 — a tank spec can have no Shuffle row at all. A spec the data
  * has and the list does not (one Blizzard just added) is scored too, and
  * logged, so `src/pvp/specs.ts` can be brought up to date.
@@ -158,18 +156,17 @@ export class TierListService {
     const specs = scoreTierList(
       top,
       groups,
-      ALL_SPECS,
+      allSpecs(),
       MIN_RATING,
       PVP_ROLE_MODIFIERS[query.bracket],
     );
     if (specs.length === 0) return null;
 
-    const unlisted = specs
-      .map((entry) => `${entry.class}-${entry.spec}`)
-      .filter((key) => !LISTED.has(key));
+    const unlisted = specs.filter((entry) => !specOf(entry.class, entry.spec));
     if (unlisted.length > 0) {
       this.logger.warn(
-        `${query.region} ${query.bracket} has specs missing from src/pvp/specs.ts: ${unlisted.join(', ')}`,
+        `${query.region} ${query.bracket} has specs missing from the spec table: ` +
+          unlisted.map((entry) => `${entry.class}-${entry.spec}`).join(', '),
       );
     }
 

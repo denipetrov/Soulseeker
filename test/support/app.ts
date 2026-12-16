@@ -85,6 +85,7 @@ export async function bootTestApp(
     CORS_ORIGINS: TEST_ORIGIN,
     // Its start-up pass would ask the fake Blizzard in every test; its spec runs it by hand.
     BOSS_ICONS_ENABLED: 'false',
+    SPECS_ENABLED: 'false',
     ...options.env,
   };
 

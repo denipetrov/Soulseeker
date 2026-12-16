@@ -142,8 +142,10 @@ Every PvP board also takes `region=world`: all regions together.
 
 **Role filters.** `/pvp/leaderboard`, `/pvp/cutoffs` and `/pve/mplus-leaderboard` take
 `role` (`tank`, `healer`, `dps`) and `subRole` (`melee`, `ranged`, damage dealers only).
-They work with or without `class`, never with `spec`. Each spec's role comes from
-`@denipetrov/spirit-link` (`SPECIALIZATIONS`, 0.6.0).
+They work with or without `class`, never with `spec`. Classes, specs and roles come from
+Blizzard, read daily into Redis (`SpecsJob`), so a new class or spec needs no deploy;
+melee and ranged come from `@denipetrov/spirit-link` (`SPECIALIZATIONS`, 0.6.0), which
+Blizzard does not say.
 Example: `/pvp/leaderboard?region=us&seasonId=42&bracket=shuffle&subRole=melee`.
 
 **Ids.** Wherever an answer names a class, spec, race or hero talent tree, it also carries
@@ -251,7 +253,8 @@ src/
   rankwarden/                 sync client and mirrored request schemas
   seasons/                    current seasons, raid and Mythic+ catalogue
   search/                     /search/suggestions
-  pvp/                        PvP endpoints; specs.ts lists every class and spec
+  pvp/                        PvP endpoints; specs.ts holds the class and spec table
+  specs/                      SpecsJob: Blizzard's classes and specs into that table, daily
   pve/                        PvE endpoints; shared/ holds the season resolver and guild join
   localization/               /i18n/names: translated game names from Blizzard
   news/                       /news/*: Blue Tracker posts (forum_posts) and the forum client
