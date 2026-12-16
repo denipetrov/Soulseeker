@@ -392,6 +392,14 @@ detail and the cutoff of the ladder it shows, and what `GET /pvp/seasons` lists.
     entry. There is a single flight per replica.
   - The index tells "not cached" from "no such season", so unknown season ids never
     reach MongoDB.
+  - **A rollover reloads it before the hour is up.** `CurrentSeasons` (60 s) moves search,
+    favorites, alts and `hasPvPData` to a new season at once. So when a region's live
+    season in `season_state` is not the index's `current` one, `seasons()`, `list()` and
+    `season()` reload everything first, at most once a minute per replica
+    (`PVP_SEASONS_RELOAD_COOLDOWN_MS`). A failed or throttled reload answers the old index.
+    A season id a caller asks for triggers it only when it is a region's live season.
+    Without this, the new season was a 404 and cutoffs, tier lists and hero talents
+    stayed on the old one for up to an hour. Tested in `test/season-rollover.spec.ts`.
 - **Shape.**
   - `cutoffs['2v2' | '3v3' | 'rbg']`.
   - `specCutoffs.shuffle | blitz['<class>-<spec>']`, keyed by the ladder name without its
@@ -1185,8 +1193,9 @@ every raid and Mythic+ season Rankwarden catalogues, for the PvE character looku
 - **What it keeps.**
   - From `raids`: each raid's `slug`, `name`, `shortName`, `expansionId`, `icon`, `starts`
     and `ends` per region (ISO strings), and `encounters` (`id`, `slug`, `name`, in boss
-    order; `iconUrl` is added when served, see PvE boss icons). Raider.io's placeholder end for a raid still open, `2030-01-01`, becomes
-    `null`.
+    order; `iconUrl` is added when served, see PvE boss icons). Raider.io's placeholder end
+    for a raid still open with no end announced, `2030-01-01`, becomes `null`; an
+    announced future end is kept as a date.
   - From `mplus_seasons`: each season's `slug`, `name`, `expansionId`, `dungeonIds`, and
     `cutoffs` per region. A region's cutoffs are the top 0.1% (`p999`) and top 1% (`p990`)
     minimum scores, from `cutoffs.<region>.quantiles.*.all.minScore`.
@@ -1198,23 +1207,35 @@ every raid and Mythic+ season Rankwarden catalogues, for the PvE character looku
   `ss:cache:pve:raids` (`RAIDS_CACHE_KEY`, ~32 KB) and the Mythic+ seasons under
   `ss:cache:pve:mplus-seasons` (`MPLUS_SEASONS_CACHE_KEY`, ~3.5 KB).
   - Each is filled on demand: the first call that finds its key missing reads Mongo and
-    stores the list for `PVE_CATALOGUE_TTL_SECONDS` (a day), through
-    `CacheService.getOrLoad`.
+    stores the list for `PVE_CATALOGUE_TTL_SECONDS` (10 minutes), through
+    `CacheService.getOrLoad`. A reload costs a few ms and ~35 KB (the projection skips
+    the rankings, most of the 59 MB `raids` collection), once per TTL for every replica.
+    So a raid or season Rankwarden adds is known within 10 minutes; before, with a day,
+    a new slug was a 400 on the character and guild pages until the value expired.
   - Nothing is loaded at startup, and nothing is held in memory. Concurrent misses on one
     replica share one read.
-  - The top-percent cutoffs move through a live season, so they can be up to a day behind
-    Rankwarden.
+  - The top-percent cutoffs move through a live season, so they can be up to 10 minutes
+    behind Rankwarden.
   - If Redis is down, each call reads Mongo. If Mongo fails too while a key is missing,
     the call fails (`GET /pve/raids` answers 503).
   - **A Mythic+ rollover reloads the seasons.** `CurrentSeasons` sees a new live season
-    within 60 s, the stored list up to a day later. So `mplusSeasons()` checks the list
+    within 60 s, the stored list up to 10 minutes later. So `mplusSeasons()` checks the list
     against `mplus_season_state`; when a region's live season is missing, it reads Mongo
     again and stores the list for every replica. That happens at most once a minute per
     replica (`MPLUS_SEASONS_RELOAD_COOLDOWN_MS`), with concurrent callers sharing the read.
     A failed reload answers the old list. A slug a caller sends never triggers it, so a bad
     `season=` cannot cause Mongo reads. Without this, every `season=current` board
     answered 404 ("No Mythic+ season X in the catalogue") until the value expired.
-  - To pick up a raid Rankwarden has just added, delete its key: the next call refills it.
+  - To pick up a raid Rankwarden has just added at once, delete its key: the next call
+    refills it.
+- **Which raid is open is decided per call** (`isOpen`): started in some region and not
+  ended there, so no end or one still ahead. Neither the end alone nor the placeholder
+  tells it. On 16 December 2026 The Venomous Abyss is in progress with its announced end
+  (2027-02-23), and The Worldcore, catalogued ahead of its release that day, has the
+  placeholder. Treating only the placeholder as open made `current` The Worldcore two
+  months early. Since the dates are compared with the clock on each call, a raid
+  catalogued ahead becomes current on its release day without a reload, and the 2030
+  placeholder year means nothing.
 - **API.** `raids()`, `currentExpansionRaids()`, `mplusSeasons()`,
   `raidSlugs()`, `mplusSeasonSlugs()`, `raid(slug)` and `mplusSeason(slug)`.
 
@@ -1271,12 +1292,13 @@ the front end's build-time `boss-icons.mjs` script, so a new raid needs no redep
 `{ raids: CatalogueRaid[] }`, with all 31 raids today, ~32 KB before compression.
 
 - **Source.** `PveCatalogue.raids()`: the list in Redis, shared by every replica, read
-  from Mongo when it is missing. It is up to a day (`PVE_CATALOGUE_TTL_SECONDS`) behind
-  Rankwarden, which is fine: raids change a few times an expansion.
+  from Mongo when it is missing. It is up to 10 minutes (`PVE_CATALOGUE_TTL_SECONDS`)
+  behind Rankwarden.
 - **Order.** Newest expansion first, then the latest to open within it. Unlisted raids
   are included.
 - **Fields.**
-  - `ends.<region>` is null while the raid is open there.
+  - `ends.<region>` is null while the raid is open there with no end announced; an
+    announced end is a date, possibly in the future. Compare with `starts` and the clock.
   - `icon` is Raider.io's value as stored: an icon name (`inv_1215_raid_achievement_kithix`)
     or, on some raids, a numeric file id (`8039569`). It is null on Legion raids. The front
     end resolves it to an image.
@@ -1713,11 +1735,14 @@ encounter, with its boards (`bossRankings.<board>.<difficulty>`, the first 50 gu
   - `bossSlug`: one boss of that raid.
   - `difficulty`: `mythic`, `heroic` or `normal`.
   - `top`: 1–50, default 50.
-- **`current`** is `PveCatalogue.currentRaid()`: of the newest expansion's raids still
-  open in some region, the one with the most bosses. Midnight has three open (The
-  Venomous Abyss with 8 bosses, and two 1-boss raids beside it), so this picks the tier's
-  main raid. When none is open (between tiers), all of the newest expansion's raids are
-  taken. A tie goes to the newer raid.
+- **`current`** is `PveCatalogue.currentRaid()`: of the current expansion's raids open now
+  in some region (`isOpen`: started, not ended), the one with the most bosses. Midnight
+  has three open (The Venomous Abyss with 8 bosses, and two 1-boss raids beside it), so
+  this picks the tier's main raid; The Worldcore, catalogued but not out until
+  2027-02-23, is not open. The current expansion is the newest with a raid already
+  started, so a new expansion's announced raids wait for their release. When none is
+  open (between tiers), the expansion's started raids are taken. A tie goes to the newer
+  raid.
 - **Order.** The bosses come in the raid's `encounters` order from the catalogue, not
   Mongo's order. A boss is matched by encounter `id`, then by `slug`. A boss the catalogue
   lists but `bosses` lacks still appears, with `difficulty: null` and no rankings.
@@ -2099,7 +2124,7 @@ Each endpoint has one integration file:
 | `/pve/character` | `test/pve-character.spec.ts` |
 | `/pve/guild` | `test/guild.spec.ts` |
 | `/pvp/favorites`, `/pve/favorites` | `test/favorites.spec.ts` |
-| PvE catalogue | `test/pve-catalogue.spec.ts`, `test/mplus-season-rollover.spec.ts` (reload on a rollover) |
+| PvE catalogue | `test/pve-catalogue.spec.ts`, `test/season-rollover.spec.ts` (Mythic+ and PvP rollovers, the current raid) |
 | Boss icons job and store | `test/boss-icons.spec.ts`, `src/pve/boss-icons/boss-icons.matcher.spec.ts` |
 | `/pve/raids`, `/pve/raid`, `/pve/bosses` | `test/pve-raids.spec.ts`, `test/pve-raid.spec.ts`, `test/pve-bosses.spec.ts` |
 | `/pve/mplus-seasons` | `test/pve-mplus-seasons.spec.ts` |

@@ -44,8 +44,9 @@ export interface CatalogueRaid {
   /** When the raid opened, per region (`us`, `eu`, `tw`, `kr`, `cn`), ISO 8601. */
   starts: Partial<Record<string, string>>;
   /**
-   * When it closed, per region; null while it is still open (Raider.io's
-   * `2030-01-01` placeholder).
+   * When it closes or closed, per region: a past date, an announced future
+   * one, or null when Raider.io has none yet (its `2030-01-01` placeholder).
+   * Whether a raid is open is decided when asked (`isOpen`), not from this alone.
    */
   ends: Partial<Record<string, string | null>>;
   encounters: RaidEncounter[];
@@ -89,8 +90,28 @@ interface RaidDocument extends Omit<CatalogueRaid, 'shortName' | 'icon' | 'start
   ends?: Record<string, Date>;
 }
 
-/** The end Raider.io gives a raid still open, until the real one is known. */
+/** The end Raider.io gives a raid or season still open, until the real one is known. */
 const OPEN_END = Date.UTC(2030, 0, 1);
+
+/**
+ * Whether a raid is open in some region at `now`: started there, and not
+ * ended — no end, or one still ahead. Raider.io gives a raid in progress its
+ * announced end (The Venomous Abyss: 2027-02-23) and a raid not yet out a
+ * future start with the placeholder end (The Worldcore), so neither the end
+ * alone nor the placeholder tells it. Decided on each call, so a raid
+ * catalogued ahead of its release becomes current on the day, without a reload.
+ */
+export function isOpen(raid: Pick<CatalogueRaid, 'starts' | 'ends'>, now = Date.now()): boolean {
+  return Object.entries(raid.starts).some(([region, start]) => {
+    if (!start || Date.parse(start) > now) return false;
+    const end = raid.ends[region];
+    return end == null || Date.parse(end) > now;
+  });
+}
+
+/** Whether a raid has opened in some region by `now`. */
+const hasStarted = (raid: Pick<CatalogueRaid, 'starts'>, now: number): boolean =>
+  Object.values(raid.starts).some((start) => start != null && Date.parse(start) <= now);
 
 export const isoDates = (dates: Record<string, Date> | undefined): Record<string, string> =>
   Object.fromEntries(
@@ -139,8 +160,8 @@ export const newestFirst = (
  * Each list is one value in Redis (`RAIDS_CACHE_KEY`, `MPLUS_SEASONS_CACHE_KEY`),
  * so every replica serves the same catalogue. Filled on demand: the first call
  * that finds a key missing reads Mongo and stores the list for
- * `PVE_CATALOGUE_TTL_SECONDS` (a day). Concurrent misses on one replica share
- * that read. If Redis is away, each call reads Mongo instead; if Mongo fails
+ * `PVE_CATALOGUE_TTL_SECONDS` (10 minutes: a reload is ~35 KB and a few ms).
+ * Concurrent misses on one replica share that read. If Redis is away, each call reads Mongo instead; if Mongo fails
  * too, the call fails.
  *
  * A Mythic+ rollover does not wait for the day: when a live season from
@@ -267,25 +288,31 @@ export class PveCatalogue {
     return (await this.raids()).find((raid) => raid.slug === slug) ?? null;
   }
 
-  /** The raids of the newest expansion that has any. */
-  async currentExpansionRaids(): Promise<CatalogueRaid[]> {
+  /**
+   * The raids of the newest expansion that has one already open or past; a
+   * raid catalogued ahead of its release (a new expansion's) does not count
+   * until it starts. With none started anywhere, the newest expansion's.
+   */
+  async currentExpansionRaids(now = Date.now()): Promise<CatalogueRaid[]> {
     const raids = await this.raids();
-    const newest = Math.max(...raids.map((raid) => raid.expansionId));
+    const started = raids.filter((raid) => hasStarted(raid, now));
+    const newest = Math.max(...(started.length > 0 ? started : raids).map((r) => r.expansionId));
 
     return raids.filter((raid) => raid.expansionId === newest);
   }
 
   /**
-   * The raid in progress: of the newest expansion's raids still open in some
-   * region, the one with the most bosses — the tier's main raid, not a
-   * one-boss raid that opened beside it. Between tiers, when none is open, the
-   * newest expansion's raids are taken instead. A tie goes to the newer raid.
-   * Null only with an empty catalogue.
+   * The raid in progress: of the current expansion's raids open now in some
+   * region (`isOpen`), the one with the most bosses — the tier's main raid,
+   * not a one-boss raid that opened beside it. Between tiers, when none is
+   * open, the expansion's raids that have started are taken, else all of
+   * them. A tie goes to the newer raid. Null only with an empty catalogue.
    */
-  async currentRaid(): Promise<CatalogueRaid | null> {
-    const raids = await this.currentExpansionRaids();
-    const open = raids.filter((raid) => Object.values(raid.ends).some((end) => end === null));
-    const candidates = open.length > 0 ? open : raids;
+  async currentRaid(now = Date.now()): Promise<CatalogueRaid | null> {
+    const raids = await this.currentExpansionRaids(now);
+    const open = raids.filter((raid) => isOpen(raid, now));
+    const started = raids.filter((raid) => hasStarted(raid, now));
+    const candidates = open.length > 0 ? open : started.length > 0 ? started : raids;
 
     // Newest first already, so the first of the most bosses is the newer.
     return candidates.reduce<CatalogueRaid | null>(

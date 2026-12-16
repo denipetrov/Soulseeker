@@ -7,6 +7,7 @@ import type { Env } from '../../config/env.schema.js';
 import { Collections } from '../../database/collections.js';
 import { MongoService } from '../../database/mongo.service.js';
 import { CacheService } from '../../redis/cache.service.js';
+import { CurrentSeasons } from '../../seasons/current-seasons.service.js';
 import type { ArchiveSeasonDocument, SeasonStateDocument } from '../entities/season.entity.js';
 import { buildSeasons, cutoffOf, indexOf, listOf, seasonKeyOf } from './pvp-season.mapper.js';
 import type {
@@ -26,7 +27,12 @@ const LIST_KEY = 'pvp:season-list';
 const seasonCacheKey = (region: Region, seasonId: number) =>
   `pvp:season:${seasonKeyOf(region, seasonId)}`;
 
-/** Only what a season needs: never the archive's progress fields. */
+/**
+ * The shortest time between two reloads on one replica when the index lags
+ * Rankwarden's live seasons (`season_state`), before its TTL is up.
+ */
+export const PVP_SEASONS_RELOAD_COOLDOWN_MS = 60_000;
+
 /** Finished seasons that have a ladder: not the ones Rankwarden marks `unarchivable`. */
 const ARCHIVED_WITH_LADDERS = { unarchivable: { $ne: true } } as const;
 
@@ -55,6 +61,14 @@ const SEASON_PROJECTION = {
  * `unarchivable` seasons (before 27), which have no ladder — and the cache refilled: one load answers every season of every region for the next
  * hour. The index tells a miss from a season that does not exist, so asking
  * for an unknown season costs a Redis read, not a Mongo one.
+ *
+ * A rollover does not wait for the hour: `CurrentSeasons` (60 s) moves
+ * search, favorites and alts to a new season at once, so when a region's live
+ * season is not the index's current one, everything is read again, at most
+ * once a minute per replica (`PVP_SEASONS_RELOAD_COOLDOWN_MS`). Without it
+ * the new season was a 404 and cutoffs, tier lists and hero talents stayed on
+ * the old one for up to an hour. A season id a caller asks for triggers it
+ * only when it is a live one.
  */
 @Injectable()
 export class PvpSeasonsService {
@@ -62,10 +76,13 @@ export class PvpSeasonsService {
   private readonly ttlSeconds: number;
   /** One reload at a time on this replica. */
   private reloading: Promise<PvpSeason[]> | null = null;
+  /** When this replica last reloaded because the index lagged the live seasons. */
+  private lagReloadedAt = -Infinity;
 
   constructor(
     private readonly mongo: MongoService,
     private readonly cache: CacheService,
+    private readonly currentSeasons: CurrentSeasons,
     config: ConfigService<Env, true>,
   ) {
     this.ttlSeconds = config.get('PVP_SEASONS_CACHE_TTL_SECONDS', { infer: true });
@@ -80,13 +97,19 @@ export class PvpSeasonsService {
 
     if (cached) return cached as PvpSeason;
 
-    // A warm index that does not list the season: it does not exist.
+    // A warm index that does not list the season: it does not exist, unless
+    // it is a live season the index has not caught up with.
     const listed = (index as PvpSeasonIndex | null)?.[region]?.some(
       (summary) => summary.seasonId === seasonId,
     );
-    if (index && !listed) return null;
-
-    const seasons = await this.reload();
+    let seasons: PvpSeason[] | null;
+    if (index && !listed) {
+      if (!(await this.isLive(region, seasonId))) return null;
+      seasons = await this.reloadForLag();
+      if (!seasons) return null;
+    } else {
+      seasons = await this.reload();
+    }
 
     return seasons.find((s) => s.region === region && s.seasonId === seasonId) ?? null;
   }
@@ -100,13 +123,17 @@ export class PvpSeasonsService {
 
   /** One region's seasons, newest first, without their cutoffs. */
   async seasons(region: Region): Promise<PvpSeasonSummary[]> {
-    const index = (await this.cache.get<PvpSeasonIndex>(INDEX_KEY)) ?? indexOf(await this.reload());
-
-    return index[region] ?? [];
+    return (await this.index())[region] ?? [];
   }
 
   /** Every season, newest first, each region's dates, flags and 3v3 and RBG cutoffs. */
   async list(): Promise<PvpSeasonsResponse> {
+    const index = await this.cache.get<PvpSeasonIndex>(INDEX_KEY);
+    if (index && (await this.lagsLiveSeasons(index))) {
+      const seasons = await this.reloadForLag();
+      if (seasons) return listOf(seasons);
+    }
+
     return (await this.cache.get<PvpSeasonsResponse>(LIST_KEY)) ?? listOf(await this.reload());
   }
 
@@ -122,6 +149,60 @@ export class PvpSeasonsService {
     const season = await this.season(region, seasonId);
 
     return season ? cutoffOf(season, bracket) : null;
+  }
+
+  /** The index of every region's seasons, read again first when it lags the live ones. */
+  private async index(): Promise<PvpSeasonIndex> {
+    const index = await this.cache.get<PvpSeasonIndex>(INDEX_KEY);
+    if (!index) return indexOf(await this.reload());
+    if (!(await this.lagsLiveSeasons(index))) return index;
+
+    const seasons = await this.reloadForLag();
+
+    return seasons ? indexOf(seasons) : index;
+  }
+
+  /** Whether a region's live season, per `season_state`, is not the index's current one. */
+  private async lagsLiveSeasons(index: PvpSeasonIndex): Promise<boolean> {
+    const live = await this.liveSeasons();
+
+    return live.some(
+      ({ region, seasonId }) =>
+        !index[region]?.some((summary) => summary.current && summary.seasonId === seasonId),
+    );
+  }
+
+  private async isLive(region: Region, seasonId: number): Promise<boolean> {
+    return (await this.liveSeasons()).some(
+      (state) => state.region === region && state.seasonId === seasonId,
+    );
+  }
+
+  /** The live seasons; none when they cannot be read, so the index answers as it is. */
+  private async liveSeasons(): Promise<{ region: Region; seasonId: number }[]> {
+    try {
+      return await this.currentSeasons.pvpSeasons();
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * A reload because the index lags the live seasons: shares one in flight,
+   * else at most once per cooldown on this replica. Null within the cooldown
+   * or when the reload fails, so the caller answers what it has.
+   */
+  private async reloadForLag(): Promise<PvpSeason[] | null> {
+    if (!this.reloading) {
+      if (Date.now() - this.lagReloadedAt < PVP_SEASONS_RELOAD_COOLDOWN_MS) return null;
+      this.lagReloadedAt = Date.now();
+    }
+    try {
+      return await this.reload();
+    } catch (error) {
+      this.logger.warn(`PvP seasons reload failed: ${(error as Error).message}`);
+      return null;
+    }
   }
 
   /** Reads both collections and refills the whole cache. */

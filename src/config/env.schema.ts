@@ -524,9 +524,11 @@ export const envSchema = z.object({
   GUILD_REFRESH_COOLDOWN_SECONDS: positiveInt(300),
   /**
    * How long the raid and Mythic+ season lists stay in Redis before they are
-   * read from Mongo again. Rankwarden re-reads both once a day.
+   * read from Mongo again. A reload is ~35 KB and a few ms, once per TTL for
+   * every replica, so a new raid's slug is known within minutes. A Mythic+
+   * rollover reloads the seasons sooner (see `PveCatalogue`).
    */
-  PVE_CATALOGUE_TTL_SECONDS: positiveInt(86_400),
+  PVE_CATALOGUE_TTL_SECONDS: positiveInt(600),
   /**
    * The raid bosses' icons, found on Blizzard and kept in Redis (`BossIconsJob`):
    * one pass every `BOSS_ICONS_REFRESH_SECONDS` (a day) across every replica,
