@@ -182,6 +182,17 @@ replicas at once cost twice the budget and was synced to Rankwarden twice, which
   awaited where it was awaited before, so the error order is unchanged. The PvE character
   page reads the catalogue (raids with icons, Mythic+ seasons) once per answer and passes
   it down; the guild page reads Rankwarden's ids for the guild once, alongside Raider.io.
+- **Shared helpers**, rather than a copy per service:
+  - `upstreamFailure(upstream, subject, error)` (`src/common/quota/budget-spent.exception.ts`):
+    the 503 for a spent budget, else the 502, with the reason for the log line.
+  - `afterResponse(kind, work, onError)` (`src/common/logging/after-response.ts`): work after
+    the answer (the character syncs, account linking), as its own run, never awaited.
+  - `isEmptyBody`, `attemptsSpent`, `attemptsLabel` (`src/common/http/upstream-response.ts`) for
+    the Blizzard and Raider.io clients, which keep their own catch blocks (statuses that count as
+    an answer, and redaction, differ).
+  - `RATING_COLLECTIONS` (`collections.ts`), `inRegions` (`src/pvp/world.ts`),
+    `PvpSeasonsService.boardSeasons(board)` (the live seasons of a board, newest only on `world`,
+    404 when none), `isoOrNull` and `sleep` (`src/common/utils/time.ts`).
 - **Edge left open:** one new PvP character asked in two languages at once on two replicas
   takes two flights (`core+locale:en_US` and `core+locale:de_DE`), and so two syncs.
 - Tests: `test/pvp-character.spec.ts`, "asked twice at once on one replica" and "asked on
