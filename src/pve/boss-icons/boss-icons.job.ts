@@ -15,6 +15,7 @@ import {
   type CatalogueRaid,
   type RaidEncounter,
 } from '../../seasons/pve-catalogue.service.js';
+import { originalNameOf, rereleasePrefixes } from '../../seasons/rereleases.js';
 import {
   candidatesFor,
   chooseAchievement,
@@ -155,7 +156,8 @@ export class BossIconsJob implements OnApplicationBootstrap, OnApplicationShutdo
 
     if (missing.length > 0) {
       try {
-        await this.lookUp(missing, icons, counted, () => {
+        const prefixes = rereleasePrefixes(raids.map((raid) => raid.name));
+        await this.lookUp(missing, prefixes, icons, counted, () => {
           found += 1;
         });
       } catch (error) {
@@ -191,6 +193,7 @@ export class BossIconsJob implements OnApplicationBootstrap, OnApplicationShutdo
    */
   private async lookUp(
     missing: { raid: CatalogueRaid; boss: RaidEncounter }[],
+    prefixes: readonly string[],
     icons: BossIconMap,
     counted: <T>(request: () => Promise<T>) => Promise<T>,
     onFound: () => void,
@@ -201,11 +204,13 @@ export class BossIconsJob implements OnApplicationBootstrap, OnApplicationShutdo
     const iconUrlsById = new Map<number, Promise<string | null>>();
 
     const lookUpOne = async ({ raid, boss }: { raid: CatalogueRaid; boss: RaidEncounter }) => {
-      const candidates = candidatesFor(boss.name, achievements);
+      // A re-release is matched under its original boss and raid names.
+      const bossName = originalNameOf(boss.name, prefixes);
+      const candidates = candidatesFor(bossName, achievements);
       if (candidates.length === 0) return;
 
       const descriptions = new Map<number, string | null>();
-      if (needsDescriptions(boss.name, candidates)) {
+      if (needsDescriptions(bossName, candidates)) {
         for (const candidate of candidates) {
           descriptions.set(
             candidate.id,
@@ -216,8 +221,11 @@ export class BossIconsJob implements OnApplicationBootstrap, OnApplicationShutdo
         }
       }
 
-      const chosen = chooseAchievement(boss.name, raid.name, candidates, (id) =>
-        descriptions.get(id),
+      const chosen = chooseAchievement(
+        bossName,
+        originalNameOf(raid.name, prefixes),
+        candidates,
+        (id) => descriptions.get(id),
       );
       if (!chosen) return;
 

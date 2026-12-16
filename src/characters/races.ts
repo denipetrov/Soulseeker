@@ -2,10 +2,13 @@
  * Blizzard's playable race ids by English name, for answers that only have the
  * name (Raider.io's profile). Four races have one id per faction; the rest one.
  *
- * Taken from the ids Rankwarden stores from Blizzard's profiles (2026-11-19).
- * A race Blizzard adds answers a null id until it is listed here.
+ * Taken from the ids Rankwarden stores from Blizzard's profiles (2026-11-19):
+ * the seed. A race Blizzard adds is added at runtime (`useRaceIds`, from
+ * `SpecsJob`'s daily read of Blizzard's race index).
  */
-const RACE_IDS: Readonly<Record<string, number | { alliance: number; horde: number }>> = {
+export type RaceIds = Readonly<Record<string, number | { alliance: number; horde: number }>>;
+
+export const SEED_RACE_IDS: RaceIds = {
   Human: 1,
   Orc: 2,
   Dwarf: 3,
@@ -35,6 +38,16 @@ const RACE_IDS: Readonly<Record<string, number | { alliance: number; horde: numb
   Haranir: { alliance: 86, horde: 91 },
 };
 
+let raceIds: RaceIds = SEED_RACE_IDS;
+
+/** Adds races Blizzard lists that the seed lacks; a seed race is never replaced. */
+export function useRaceIds(added: RaceIds): void {
+  raceIds = { ...added, ...SEED_RACE_IDS };
+}
+
+/** Whether the race table names this race. */
+export const isKnownRace = (name: string): boolean => name in raceIds;
+
 /**
  * Blizzard's race id for an English race name and the character's faction
  * (`alliance` / `horde`, any case). Null for an unknown race, or a
@@ -44,7 +57,7 @@ export function raceIdOf(
   name: string | null | undefined,
   faction: string | null | undefined,
 ): number | null {
-  const entry = name ? RACE_IDS[name] : undefined;
+  const entry = name ? raceIds[name] : undefined;
   if (entry === undefined) return null;
   if (typeof entry === 'number') return entry;
 

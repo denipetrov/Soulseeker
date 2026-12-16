@@ -1,11 +1,13 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { RunLogger } from '@denipetrov/spirit-link/logging';
 
 import type { Env } from '../../config/env.schema.js';
 import { Collections, Indexes } from '../../database/collections.js';
 import { MongoService } from '../../database/mongo.service.js';
 import { CacheService } from '../../redis/cache.service.js';
-import { seasonAchievementOf } from '../../seasons/season-rewards.js';
+import { type SeasonAchievement, seasonAchievementOf } from '../../seasons/season-rewards.js';
+import { pvpTitleKind } from '../character/pvp-history.js';
 import type { ArchiveSeasonDocument, SeasonStateDocument } from '../entities/season.entity.js';
 import type { PvpSeasonRewardsQuery } from './dto/pvp-season-rewards-query.dto.js';
 import type {
@@ -163,6 +165,7 @@ const gearItemOf = (item: GearDocument): PvpGearItem => ({
  */
 @Injectable()
 export class PvpSeasonRewardsService {
+  private readonly logger = new RunLogger(PvpSeasonRewardsService.name);
   private readonly ttlSeconds: number;
 
   constructor(
@@ -344,13 +347,35 @@ export class PvpSeasonRewardsService {
       (document) => (document.achievements?.length ?? 0) > 0,
     );
 
+    const achievements = (withAchievements?.achievements ?? []).map(seasonAchievementOf);
+    this.warnUnreadTitles(seasonId, achievements);
+
     return {
       ...listed,
-      achievements: (withAchievements?.achievements ?? []).map(seasonAchievementOf),
+      achievements,
       viciousMounts: viciousMountsOf(mounts),
       gear: seasonGearOf(gear),
       provisional: archived.length === 0,
     };
+  }
+
+  /**
+   * The PvP history reads title achievements by their English names; a title
+   * it reads nothing from (a new tier name or format) is logged here, so the
+   * patterns in `pvp-history.ts` can be widened before players miss it.
+   */
+  private warnUnreadTitles(seasonId: number, achievements: readonly SeasonAchievement[]): void {
+    const unread = achievements
+      .filter(
+        (achievement) => achievement.title !== null && pvpTitleKind(achievement.name) === null,
+      )
+      .map((achievement) => achievement.name);
+
+    if (unread.length > 0) {
+      this.logger.warn(
+        `Season ${seasonId} has titles the PvP history does not read: ${unread.join(', ')}`,
+      );
+    }
   }
 
   private get archive() {

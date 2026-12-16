@@ -150,6 +150,7 @@ Example: `/pvp/leaderboard?region=us&seasonId=42&bracket=shuffle&subRole=melee`.
 
 **Ids.** Wherever an answer names a class, spec, race or hero talent tree, it also carries
 Blizzard's id (`classId`, `specId`, `raceId`, `heroTalentId`), the same on PvP and PvE.
+Races Blizzard adds are read by the same daily job.
 
 **PvE**
 
@@ -167,7 +168,7 @@ Blizzard's id (`classId`, `specId`, `raceId`, `heroTalentId`), the same on PvP a
 | `GET /pve/mplus-run?keystoneRunId=19324786` | One run's details and roster, from Raider.io |
 | `GET /pve/mplus-compositions?region=world&top=1000` | The 50 most played party compositions |
 | `GET /pve/spec-representation?region=world&dungeonSlug=all&season=current` | Spec shares in a season's best runs |
-| `GET /pve/tier-list?region=world` | Every Mythic+ spec scored 0–100 and ranked S to D |
+| `GET /pve/tier-list?region=world` | Every Mythic+ spec scored 0–100 and ranked S to D, over characters at or above the season's Keystone Master score (`minScore`) |
 | `GET /pve/mplus-cutoffs?region=world&season=current` | Percentile cutoffs, day by day (Raider.io) |
 | `GET /pve/season-rewards?season=season-mn-2&includeSeasons=true&raid=current&includeRaids=true` | One Mythic+ season's titles and mounts, by achievement (default: the newest); `includeSeasons=true` adds every season, for a picker. `raid` (a slug or `current`) adds what a raid awards: titles and other achievement rewards, Ahead of the Curve and Cutting Edge, boss mounts; `includeRaids=true` adds every raid with rewards |
 
@@ -254,7 +255,7 @@ src/
   seasons/                    current seasons, raid and Mythic+ catalogue
   search/                     /search/suggestions
   pvp/                        PvP endpoints; specs.ts holds the class and spec table
-  specs/                      SpecsJob: Blizzard's classes and specs into that table, daily
+  specs/                      SpecsJob: Blizzard's classes, specs and races into their tables, daily
   pve/                        PvE endpoints; shared/ holds the season resolver and guild join
   localization/               /i18n/names: translated game names from Blizzard
   news/                       /news/*: Blue Tracker posts (forum_posts) and the forum client

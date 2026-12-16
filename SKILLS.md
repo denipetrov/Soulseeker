@@ -385,6 +385,9 @@ detail and the cutoff of the ladder it shows, and what `GET /pvp/seasons` lists.
   list, hero talents, character) then answers 404 for them. A
   season in both, because it ended and was archived but not yet replaced, is taken from
   the archive and still marked `current`.
+- **New ladders are logged.** A `rewards` bracket `parseBracket` does not read (the
+  `shuffle-overall` / `blitz-overall` aggregates aside) is left out of the cutoffs and
+  named at warn on each load (`unknownBrackets`), as it needs this service and Rankwarden.
 - **Cache.**
   - One Redis entry per region and season, `pvp:season:<region>:<id>` (~15–23 KB), plus
     an index `pvp:seasons` and the `/pvp/seasons` answer `pvp:season-list`.
@@ -496,15 +499,21 @@ Blizzard at runtime, so a class or spec Blizzard adds needs no deploy.
     spirit-link (names too). Blizzard also lists Witch, Slayer and Inquisitor (1496–1498)
     but answers 404 for their records: not released, so not taken, and asked again each
     pass until they are.
-  - `SPECS_ENABLED=false` (the tests) keeps spirit-link's list.
+  - **Races, in the same pass.** Blizzard's race index (`BLIZZARD_PATH_PLAYABLE_RACES`, 1
+    request). A name the hand list in `src/characters/races.ts` lacks takes its id; one
+    Blizzard lists twice (as Pandaren, Dracthyr, Earthen) is split by each record's
+    faction (`BLIZZARD_PATH_PLAYABLE_RACE`, neutral skipped, warn if not split). Stored as
+    `ss:cache:game:races` (30 days) and applied with `useRaceIds`; the hand list always
+    wins. On 16 December 2026 all 31 of Blizzard's races are in the hand list.
+  - `SPECS_ENABLED=false` (the tests) keeps spirit-link's list and the hand-kept races.
 - **What Blizzard cannot give: melee and ranged.** Its record has a role (tank, healer,
   damage) but no sub-role. A damage spec spirit-link lacks matches `role=dps` but neither
   `subRole`, and each pass logs it at warn until a spirit-link release lists it.
-- **Gaps that remain.** A new race needs `src/characters/races.ts`; a PvP role modifier
-  for a new role mix needs `tier-list.modifiers.ts`.
+- **Gaps that remain.** A PvP role modifier for a new role mix needs
+  `tier-list.modifiers.ts` (a new bracket gets 1, and needs code and Rankwarden anyway).
 - **Tests.** `src/pvp/specs.spec.ts`, `src/pvp/roles.spec.ts` (a new damage spec without a
   sub-role) and `test/specs.spec.ts` (a new class accepted by the filters after a pass,
-  one replica asking Blizzard, a failed pass).
+  new races split by faction, one replica asking Blizzard, a failed pass).
 
 ### Role and sub-role filters
 
@@ -561,8 +570,8 @@ beside it, so the front end keys everything on one id (added 2026-11-19).
     spec name together.
   - `raceId` comes from `raceIdOf(name, faction)` in `src/characters/races.ts`. Pandaren
     (25/26), Dracthyr (52/70), Earthen (85/84) and Haranir (86/91) are split by faction
-    (alliance/horde), as Rankwarden's data showed. A new race answers null until it is
-    added there.
+    (alliance/horde), as Rankwarden's data showed. A race Blizzard adds is taken by
+    `SpecsJob` (see "The spec table").
   - `heroTalents` and `heroTalentId` (whole page only) come from
     `talentLoadout.active_hero_tree`. Raider.io's hero tree ids are Blizzard's: Farseer is
     56 in both, checked against Rankwarden's stored trees.
@@ -1025,7 +1034,13 @@ answer 200, not 201: they read, they create nothing.
   - **Rank 1.** Recognised by the achievement ids in Rankwarden's season rewards, which
     give the season and ladder. One id shared by several spec ladders stands for the
     family (`shuffle`). For seasons Rankwarden lacks, recognised by name: `<Prefix>
-    Gladiator|Legend: …`, `Hero of the Alliance|Horde: <Prefix>`.
+    Gladiator|Legend|Marshal|Warlord: …`, `Hero of the Alliance|Horde: <Prefix>`, and the
+    arena titles of seasons 2–13, which name no season (`Tyrannical Gladiator`).
+  - **Left out on purpose:** Warlords' RBG ranks (`Soldier|Defender|Guardian of the
+    Alliance|Horde: …`, no tier here) and season 1's plain `Gladiator`.
+  - **New title formats are logged.** `PvpSeasonRewardsService` warns when a season's
+    rewards hold a title `pvpTitleKind` reads nothing from, so the patterns can be widened.
+    On 16 December 2026, over 42 seasons: 136 tiers, 96 Rank 1, 19 left out, none unread.
   - **`seasonId`.** For a tier, the Rankwarden season whose start is the latest before
     `completed_timestamp`; null before season 27.
   - **`earnedByThisCharacter`** is `criteria.is_completed`. Other entries were earned by
@@ -1312,7 +1327,9 @@ the front end's build-time `boss-icons.mjs` script, so a new raid needs no redep
   achievement ids).
   - Candidates: "Mythic: " achievements, not "Guild Run" copies, whose name's letters
     equal the boss's, or one contains the other (at least 3 letters, for Zul).
-    "Fated"/"Awakened" prefixes are dropped from boss and raid names.
+    Re-release prefixes are dropped from boss and raid names (`src/seasons/rereleases.ts`:
+    read off the catalogue, a raid named "<Word> <another raid's name>", Fated and
+    Awakened always).
   - Score: an exact name 1, a description naming the raid 2. Score 0 is never taken;
     best score wins, then the lowest id. Descriptions are fetched only when there is
     more than one candidate or the one is not exact.
@@ -1608,11 +1625,14 @@ shape, applied to the current Mythic+ season.
 - **Mythic+ mapping.**
   - The ladder is `mplus_characters` by `mythicScore`, each character counted once for its
     profile spec. Ids become slugs through `classSlugOf` / `specSlugOf`.
-  - The floor is **2000, Keystone Master** (`MPLUS_MIN_SCORE`), PvP's 1500 counterpart.
+  - The floor is the season's **Keystone Master** score, PvP's 1500 counterpart: the
+    catalogue's `keystoneMasterScore`, read from the first region's Keystone Master cutoff
+    in `mplus_seasons` (`keystones.keystoneMaster.score`). 2000 in every season so far;
+    `MPLUS_MIN_SCORE` (2000) when a season has none. The answer's `minScore` says which.
   - **Density** reads the board's top 5,000, everyone, as the leaderboard lists them
     (`mplus_score_board`, regions merged on `world`). Today all 5,000 are fully covered.
   - **Representation and average** count only **fully covered** characters at or above
-    2000 (`mplus_covered_board` / `_region_board`). A partial score is a partial sum (443
+    the floor (`mplus_covered_board` / `_region_board`). A partial score is a partial sum (443
     on average over one dungeon, against 3,691 over eight), so including them would rank
     specs by Rankwarden's coverage. The user chose both the coverage rule and the floor.
 - **Parameters.** `region` only: `world` (default) or `us`, `eu`, `kr`, `tw`, `cn`. The
@@ -1966,7 +1986,7 @@ ignored. So the front end translates PvE names by id or slug.
   `BlizzardHttpService.get` leaves the locale out for `null`, and Blizzard then names
   everything in every language at once (`{ en_US, de_DE, … }`).
   - Paths are configuration: `BLIZZARD_PATH_PLAYABLE_CLASSES`, `…_SPECIALIZATIONS`,
-    `…_RACES`, `…_TALENT_TREES` (hero trees), `…_KEYSTONE_AFFIXES`, `…_KEYSTONE_DUNGEONS`
+    `…_RACES` (and `…_RACE` for `SpecsJob`'s faction split), `…_TALENT_TREES` (hero trees), `…_KEYSTONE_AFFIXES`, `…_KEYSTONE_DUNGEONS`
     (the dynamic namespace), `…_JOURNAL_INSTANCES` and `…_JOURNAL_ENCOUNTERS`.
   - Validated with `src/blizzard/schemas/game-data-index.schema.ts`.
 - **Builder** (`game-names.builder.ts`, pure, unit-tested): `buildGameNames` turns the
@@ -1977,7 +1997,8 @@ ignored. So the front end translates PvE names by id or slug.
     English name.
   - Raids and bosses are by English name through `nameKey` / `shortNameKey`
     (`src/common/utils/name-key.ts`, shared with the per-boss kills).
-  - An `Awakened ` / `Fated ` re-release falls back to the original raid's name.
+  - A re-release (Awakened, Fated, or a prefix read off the catalogue the same way as for
+    boss icons, `rereleasePrefixes`) falls back to the original raid's and boss's name.
   - What finds no match is left out (the front end keeps its English) and logged at warn,
     with the list at debug.
 - **Real data (2026-11-25).**

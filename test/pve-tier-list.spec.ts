@@ -175,6 +175,22 @@ describe('GET /pve/tier-list', () => {
     expect((await tierList('region=xx')).status).toBe(400);
   });
 
+  it("takes the floor from the season's Keystone Master score", async () => {
+    await db
+      .collection('mplus_seasons')
+      .updateOne({ slug: LIVE }, { $set: { 'cutoffs.us.keystones.keystoneMaster.score': 1800 } });
+    // The catalogue and the tier list are cached: start again from Mongo.
+    await resetRedis(app);
+    token = (await anonymousTokens(app)).access_token;
+
+    const { status, body } = await tierList();
+
+    expect(status).toBe(200);
+    // The fire mage at 1900 now counts.
+    expect(body).toMatchObject({ minScore: 1800, classified: 81 });
+    expect(bySpec(body, 'fire').representation.count).toBe(1);
+  });
+
   it('needs an access token', async () => {
     expect((await fetch(`${app.url}/pve/tier-list`)).status).toBe(401);
   });

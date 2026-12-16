@@ -1,6 +1,7 @@
 import type { Db } from 'mongodb';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { raceIdOf, SEED_RACE_IDS, useRaceIds } from '../src/characters/races.js';
 import { SEED_SPEC_TABLE, specSlugOf, useSpecTable } from '../src/pvp/specs.js';
 import { CacheService } from '../src/redis/cache.service.js';
 import { RedisService } from '../src/redis/redis.service.js';
@@ -18,6 +19,13 @@ let token: string;
 const TINKER = { id: 14, name: 'Tinker' };
 const GEARWRIGHT = { id: 1499, name: 'Gearwright', classId: 14, role: 'DAMAGE' };
 const WITCH = { id: 1496, name: 'Witch' };
+/** Races Blizzard adds: one with one id, one with an id per faction and a neutral one. */
+const NEW_RACES = [
+  { id: 95, name: 'Ethereal', faction: 'ALLIANCE' },
+  { id: 96, name: 'Kobold', faction: 'ALLIANCE' },
+  { id: 97, name: 'Kobold', faction: 'HORDE' },
+  { id: 98, name: 'Kobold', faction: 'NEUTRAL' },
+];
 
 let failSpecRecords = false;
 
@@ -41,6 +49,26 @@ const fakeBlizzard: Route = (request) => {
         ],
       },
     };
+  }
+  if (path === 'data/wow/playable-race/index') {
+    return {
+      status: 200,
+      body: {
+        races: [
+          { id: 1, name: 'Human' },
+          { id: 25, name: 'Pandaren' },
+          { id: 26, name: 'Pandaren' },
+          ...NEW_RACES.map(({ id, name }) => ({ id, name })),
+        ],
+      },
+    };
+  }
+  const race = /^data\/wow\/playable-race\/(\d+)$/.exec(path);
+  if (race) {
+    const found = NEW_RACES.find((entry) => entry.id === Number(race[1]));
+    return found
+      ? { status: 200, body: { id: found.id, faction: { type: found.faction } } }
+      : { status: 404, body: {} };
   }
   const record = /^data\/wow\/playable-specialization\/(\d+)$/.exec(path);
   if (record) {
@@ -87,6 +115,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   useSpecTable(SEED_SPEC_TABLE);
+  useRaceIds({});
   await drop?.();
   await resetRedis(app);
   await app?.close();
@@ -94,6 +123,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   useSpecTable(SEED_SPEC_TABLE);
+  useRaceIds({});
   failSpecRecords = false;
   await resetRedis(app);
   app.upstream.reset();
@@ -110,14 +140,22 @@ describe('SpecsJob', () => {
 
     const pass = await app.app.get(SpecsJob).check();
 
-    // Two indexes, then a record only for the two specs spirit-link lacks.
+    // Three indexes, a record for each spec spirit-link lacks, and one per id
+    // of the new race that has one per faction.
     expect(pass).toEqual({
       classes: 14,
       specs: 41,
       beyondSeed: ['tinker-gearwright'],
       unreleased: 1,
-      requests: 4,
+      newRaces: ['Ethereal', 'Kobold'],
+      requests: 8,
     });
+    expect(raceIdOf('Ethereal', 'alliance')).toBe(95);
+    expect(raceIdOf('Kobold', 'Horde')).toBe(97);
+    expect(raceIdOf('Kobold', 'alliance')).toBe(96);
+    // The seed's races are never asked about, and never replaced.
+    expect(raceIdOf('Pandaren', 'horde')).toBe(26);
+    expect(Object.keys(SEED_RACE_IDS)).not.toContain('Kobold');
     expect(blizzard().map((r) => r.path.replace(/^\/blizzard\/\w+\//, ''))).toEqual(
       expect.arrayContaining([
         'data/wow/playable-specialization/1499',
@@ -141,13 +179,16 @@ describe('SpecsJob', () => {
     app.upstream.reset();
     app.upstream.route(fakeBlizzard);
 
-    // Another replica, still on spirit-link's list.
+    // Another replica, still on spirit-link's list and the seed's races.
     useSpecTable(SEED_SPEC_TABLE);
+    useRaceIds({});
+    expect(raceIdOf('Ethereal', null)).toBeNull();
     expect(specSlugOf(GEARWRIGHT.id)).toBeNull();
 
     expect(await job.check()).toBeNull();
     expect(blizzard()).toHaveLength(0);
     expect(specSlugOf(GEARWRIGHT.id)).toBe('gearwright');
+    expect(raceIdOf('Ethereal', null)).toBe(95);
     expect(await app.app.get(CacheService).get(SPECS_CACHE_KEY)).toMatchObject({
       classes: expect.arrayContaining([{ id: 14, slug: 'tinker', name: 'Tinker' }]),
     });

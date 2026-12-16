@@ -19,6 +19,7 @@ import {
   keystoneDungeonIndexSchema,
   playableClassIndexSchema,
   playableRaceIndexSchema,
+  playableRaceSchema,
   playableSpecializationIndexSchema,
   playableSpecializationSchema,
   talentTreeIndexSchema,
@@ -91,6 +92,7 @@ export class GameDataApi {
   private readonly paths: Record<GameDataIndex, string>;
   private readonly achievementPaths: { index: string; one: string; media: string };
   private readonly specializationPath: string;
+  private readonly racePath: string;
 
   constructor(
     private readonly http: BlizzardHttpService,
@@ -110,6 +112,7 @@ export class GameDataApi {
     this.specializationPath = config.get('BLIZZARD_PATH_PLAYABLE_SPECIALIZATION', {
       infer: true,
     });
+    this.racePath = config.get('BLIZZARD_PATH_PLAYABLE_RACE', { infer: true });
   }
 
   /** One index's entries, each `{ id, name: { <locale>: <name> } }`. */
@@ -165,6 +168,16 @@ export class GameDataApi {
       if (error instanceof BlizzardApiError && error.isNotFound) return null;
       throw error;
     }
+  }
+
+  /** One race's faction type (`ALLIANCE`, `HORDE`, `NEUTRAL`). */
+  async playableRaceFaction(id: number): Promise<string> {
+    const payload = await this.http.get(this.region, fillPath(this.racePath, { raceId: id }), {
+      namespace: 'static',
+      locale: null,
+    });
+
+    return playableRaceSchema.parse(payload).faction.type;
   }
 
   /** The URL of an achievement's icon on Blizzard's render server; null when it has none. */

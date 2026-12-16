@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { CharacterAchievementsPayload } from '../../blizzard/schemas/character-achievements.schema.js';
-import { pvpHistoryOf, type HistorySeason } from './pvp-history.js';
+import { pvpHistoryOf, pvpTitleKind, type HistorySeason } from './pvp-history.js';
 
 type Achievement = CharacterAchievementsPayload['achievements'][number];
 
@@ -110,6 +110,22 @@ describe('pvpHistoryOf', () => {
     expect(entries[1]).toMatchObject({ expansion: 'Battle for Azeroth', seasonNumber: 1 });
   });
 
+  it('reads Rank 1 titles that name no season, and Marshal and Warlord titles by name', () => {
+    const entries = history(
+      earned(3336, 'Tyrannical Gladiator', '2010-01-12T10:00:00Z'),
+      earned(61001, 'Forged Marshal: Midnight Season 1', '2026-07-01T10:00:00Z'),
+      earned(61002, 'Forged Warlord: The War Within Season 1', '2025-02-20T10:00:00Z'),
+    );
+
+    expect(
+      entries.map(({ tier, expansion, seasonNumber }) => [tier, expansion, seasonNumber]),
+    ).toEqual([
+      ['rank-one', 'Midnight', 1],
+      ['rank-one', 'The War Within', 1],
+      ['rank-one', null, null],
+    ]);
+  });
+
   it('reads the older naming, with no season id before Rankwarden starts', () => {
     const entries = history(
       earned(8649, 'Challenger: Season 14', '2014-04-18T10:00:00Z'),
@@ -160,5 +176,24 @@ describe('pvpHistoryOf', () => {
     );
 
     expect(entries.map((entry) => entry.achievementId)).toEqual([41018, 40391]);
+  });
+});
+
+describe('pvpTitleKind', () => {
+  it.each([
+    ['Gladiator: Midnight Season 1', 'tier'],
+    ['Rival II: Midnight Season 2', 'tier'],
+    ['Challenger: Season 14', 'tier'],
+    ['Battle Mender: The War Within Season 2', 'tier'],
+    ['Dread Gladiator: Battle for Azeroth Season 1', 'rank-one'],
+    ['Forged Marshal: The War Within Season 1', 'rank-one'],
+    ['Hero of the Horde: Draconic', 'rank-one'],
+    ['Tyrannical Gladiator', 'rank-one'],
+    ['Soldier of the Horde: Warlords Season 1', 'left-out'],
+    ['Guardian of the Alliance: Warlords Season 2', 'left-out'],
+    ['Paragon: Midnight Season 3', null],
+    ['Gladiator', 'left-out'],
+  ] as const)('%s is %s', (name, kind) => {
+    expect(pvpTitleKind(name)).toBe(kind);
   });
 });

@@ -8,6 +8,8 @@ import { SpecRole } from '@denipetrov/spirit-link/constants';
 import { RunLogger } from '@denipetrov/spirit-link/logging';
 
 import { GameDataApi } from '../blizzard/game-data.api.js';
+import type { NamedEntry } from '../blizzard/schemas/game-data-index.schema.js';
+import { isKnownRace, useRaceIds, type RaceIds } from '../characters/races.js';
 import { describeError } from '../common/utils/errors.js';
 import type { Env } from '../config/env.schema.js';
 import { hasSubRole } from '../pvp/roles.js';
@@ -24,6 +26,8 @@ import { RedisService } from '../redis/redis.service.js';
 
 /** Blizzard's table in Redis, under the cache prefix: one value for every replica. */
 export const SPECS_CACHE_KEY = 'game:specs';
+/** Races Blizzard lists that `src/characters/races.ts` lacks, by English name. */
+export const RACES_CACHE_KEY = 'game:races';
 /** Kept long past the daily pass that renews it, so a pass that cannot run takes nothing away. */
 const SPECS_TTL_SECONDS = 30 * 86_400;
 /** Spec records read at once, for the specs the seed does not have. */
@@ -44,14 +48,18 @@ export interface SpecsPass {
   beyondSeed: string[];
   /** Specs Blizzard lists without a record (404): not released yet. */
   unreleased: number;
+  /** Races Blizzard lists that the seed does not, by English name. */
+  newRaces: string[];
   /** Blizzard requests the pass made. */
   requests: number;
 }
 
 /**
- * Keeps the spec table (`src/pvp/specs.ts`) in step with Blizzard, so a class
- * or spec Blizzard adds is accepted by the filters, listed on the tier lists
- * and hero talents, and named on the PvE boards, without a deploy.
+ * Keeps the spec table (`src/pvp/specs.ts`) and the race ids
+ * (`src/characters/races.ts`) in step with Blizzard, so a class or spec
+ * Blizzard adds is accepted by the filters, listed on the tier lists and hero
+ * talents, and named on the PvE boards, and a new race gets its id on
+ * character pages, without a deploy.
  *
  * - Each replica, at start-up and every `SPECS_RETRY_SECONDS` (an hour), takes
  *   the table stored in Redis (`ss:cache:game:specs`), then runs a pass if it
@@ -64,6 +72,11 @@ export interface SpecsPass {
  *   released, so not taken, and asked again each pass until they are.
  * - A spec counts only with a class Blizzard lists. The table never drops
  *   below spirit-link's (`useSpecTable`).
+ * - Races: Blizzard's race index (1 request); a name the hand list lacks takes
+ *   its id, or, when Blizzard lists it twice (Pandaren, Dracthyr, Earthen),
+ *   each record's faction (one request each, neutral skipped). Stored apart
+ *   (`ss:cache:game:races`); the hand list always wins (`useRaceIds`). On 16
+ *   December 2026 all 31 races are in the hand list.
  * - Blizzard has no melee and ranged: a damage spec spirit-link lacks matches
  *   `role=dps` but neither sub-role, and each pass logs it at warn until a
  *   spirit-link release lists it.
@@ -110,9 +123,13 @@ export class SpecsJob implements OnApplicationBootstrap, OnApplicationShutdown {
     }
   }
 
-  /** The table in Redis, put in use; false when there is none (or no Redis). */
+  /** The tables in Redis, put in use; false when there are none (or no Redis). */
   async loadStored(): Promise<boolean> {
-    const stored = await this.cache.get<SpecTable>(SPECS_CACHE_KEY);
+    const [stored, races] = await Promise.all([
+      this.cache.get<SpecTable>(SPECS_CACHE_KEY),
+      this.cache.get<RaceIds>(RACES_CACHE_KEY),
+    ]);
+    if (races) useRaceIds(races);
     if (!stored) return false;
 
     useSpecTable(stored);
@@ -127,10 +144,12 @@ export class SpecsJob implements OnApplicationBootstrap, OnApplicationShutdown {
       return request();
     };
 
-    const [classIndex, specIndex] = await Promise.all([
+    const [classIndex, specIndex, raceIndex] = await Promise.all([
       counted(() => this.gameData.index('classes')),
       counted(() => this.gameData.index('specializations')),
+      counted(() => this.gameData.index('races')),
     ]);
+    const races = await this.newRaces(raceIndex, counted);
 
     const classes: GameClass[] = classIndex.flatMap((entry) => {
       const name = entry.name.en_US;
@@ -180,8 +199,12 @@ export class SpecsJob implements OnApplicationBootstrap, OnApplicationShutdown {
       classes,
       specs: specs.filter((spec) => classById.has(spec.classId)),
     };
-    await this.cache.set(SPECS_CACHE_KEY, table, SPECS_TTL_SECONDS);
+    await Promise.all([
+      this.cache.set(SPECS_CACHE_KEY, table, SPECS_TTL_SECONDS),
+      this.cache.set(RACES_CACHE_KEY, races, SPECS_TTL_SECONDS),
+    ]);
     useSpecTable(table);
+    useRaceIds(races);
 
     const beyondSeed = table.specs.filter((spec) => !seed.has(spec.id));
     const noSubRole = beyondSeed.filter(
@@ -195,16 +218,56 @@ export class SpecsJob implements OnApplicationBootstrap, OnApplicationShutdown {
     }
     this.logger.log(
       `Specs: ${table.classes.length} classes, ${table.specs.length} specs ` +
-        `(${beyondSeed.length} beyond spirit-link, ${unreleased} unreleased), ${requests} Blizzard requests`,
+        `(${beyondSeed.length} beyond spirit-link, ${unreleased} unreleased), ` +
+        `${Object.keys(races).length} new races, ${requests} Blizzard requests`,
     );
 
     return {
       classes: table.classes.length,
       specs: table.specs.length,
       beyondSeed: beyondSeed.map((spec) => `${spec.class}-${spec.slug}`),
+      newRaces: Object.keys(races),
       unreleased,
       requests,
     };
+  }
+
+  /**
+   * The races of Blizzard's index the seed lacks, by English name. A name with
+   * one id takes it; a name with several (one per faction, as Pandaren,
+   * Dracthyr, Earthen) costs a record per id for its faction, the neutral one
+   * left out. A name whose factions cannot be told apart is logged and skipped.
+   */
+  private async newRaces(
+    index: NamedEntry[],
+    counted: <T>(request: () => Promise<T>) => Promise<T>,
+  ): Promise<RaceIds> {
+    const idsByName = new Map<string, number[]>();
+    for (const entry of index) {
+      const name = entry.name.en_US;
+      if (!name || isKnownRace(name)) continue;
+      idsByName.set(name, [...(idsByName.get(name) ?? []), entry.id]);
+    }
+
+    const races: Record<string, number | { alliance: number; horde: number }> = {};
+    for (const [name, ids] of idsByName) {
+      if (ids.length === 1) {
+        races[name] = ids[0]!;
+        continue;
+      }
+      const sides: Partial<Record<'alliance' | 'horde', number>> = {};
+      for (const id of ids) {
+        const faction = (await counted(() => this.gameData.playableRaceFaction(id))).toLowerCase();
+        if (faction === 'alliance' || faction === 'horde') sides[faction] = id;
+      }
+      if (sides.alliance !== undefined && sides.horde !== undefined) {
+        races[name] = { alliance: sides.alliance, horde: sides.horde };
+      } else {
+        this.logger.warn(`Race ${name} (${ids.join(', ')}): factions not told apart, skipped`);
+      }
+    }
+
+    return races;
   }
 
   private schedule(delayMs: number): void {

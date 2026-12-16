@@ -73,7 +73,7 @@ beforeAll(async () => {
       cutoffs: {
         us: {
           status: 'ok',
-          keystones: { keystoneHero: { score: 2500 } },
+          keystones: { keystoneMaster: { score: 2000 }, keystoneHero: { score: 2500 } },
           quantiles: {
             p999: { score: null, all: { quantile: 0.999, minScore: 3487.2 }, horde: {} },
             p990: { score: null, all: { quantile: 0.99, minScore: 2950 } },
@@ -147,6 +147,7 @@ describe('PveCatalogue', () => {
         dungeonIds: [1, 2, 3],
         expansionId: 11,
         cutoffs: {},
+        keystoneMasterScore: null,
       },
       {
         slug: 'season-tww-1',
@@ -154,6 +155,8 @@ describe('PveCatalogue', () => {
         dungeonIds: [9527, 14938],
         expansionId: 10,
         cutoffs: { us: { p999: 3487.2, p990: 2950 }, eu: { p999: null, p990: null } },
+        // Only the Keystone Master score of the keystone-title cutoffs is kept.
+        keystoneMasterScore: 2000,
       },
     ]);
     expect((await catalogue.currentExpansionRaids()).map((raid) => raid.slug)).toEqual([

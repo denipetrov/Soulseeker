@@ -5,6 +5,7 @@ import { RunLogger } from '@denipetrov/spirit-link/logging';
 import type { Env } from '../config/env.schema.js';
 import { Collections } from '../database/collections.js';
 import { MongoService } from '../database/mongo.service.js';
+import { RAIDERIO_REGIONS } from '../raiderio/raiderio.constants.js';
 import { CacheService } from '../redis/cache.service.js';
 import { BossIcons, bossIconKey } from './boss-icons.store.js';
 import { CurrentSeasons } from './current-seasons.service.js';
@@ -70,6 +71,12 @@ export interface CatalogueMplusSeason {
   expansionId: number;
   /** By region. They move through a live season; Rankwarden re-reads them every M+ pass. */
   cutoffs: Partial<Record<string, TopPercentCutoffs>>;
+  /**
+   * The score the season's Keystone Master achievement takes (2000 in every
+   * season so far), from Raider.io's keystone-title cutoffs; null where none
+   * is recorded. Absent from a list stored before it was added.
+   */
+  keystoneMasterScore?: number | null;
 }
 
 /** The catalogue's keys in Redis, under the cache prefix: one value each, for every replica. */
@@ -133,7 +140,13 @@ interface QuantileCutoff {
 
 interface MplusSeasonDocument extends Omit<CatalogueMplusSeason, 'cutoffs'> {
   starts?: Record<string, Date>;
-  cutoffs?: Record<string, { quantiles?: { p999?: QuantileCutoff; p990?: QuantileCutoff } }>;
+  cutoffs?: Record<
+    string,
+    {
+      quantiles?: { p999?: QuantileCutoff; p990?: QuantileCutoff };
+      keystones?: { keystoneMaster?: { score?: number | null } | null };
+    }
+  >;
 }
 
 const minScoreOf = (cutoff: QuantileCutoff | undefined): number | null =>
@@ -366,7 +379,8 @@ export class PveCatalogue {
       .find(
         {},
         {
-          // The quantile cutoffs only: the keystone-title ones and fetch bookkeeping
+          // The quantile cutoffs and the Keystone Master score only: the other
+          // keystone-title cutoffs and fetch bookkeeping
           // next to them are not needed.
           projection: {
             _id: 0,
@@ -375,11 +389,12 @@ export class PveCatalogue {
             dungeonIds: 1,
             expansionId: 1,
             starts: 1,
-            'cutoffs.us.quantiles': 1,
-            'cutoffs.eu.quantiles': 1,
-            'cutoffs.kr.quantiles': 1,
-            'cutoffs.tw.quantiles': 1,
-            'cutoffs.cn.quantiles': 1,
+            ...Object.fromEntries(
+              RAIDERIO_REGIONS.flatMap((region) => [
+                [`cutoffs.${region}.quantiles`, 1],
+                [`cutoffs.${region}.keystones.keystoneMaster.score`, 1],
+              ]),
+            ),
           },
         },
       )
@@ -401,6 +416,11 @@ export class PveCatalogue {
           },
         ]),
       ),
+      // The same in every region: the first recorded.
+      keystoneMasterScore:
+        Object.values(season.cutoffs ?? {})
+          .map((cutoff) => cutoff.keystones?.keystoneMaster?.score)
+          .find((score): score is number => typeof score === 'number' && score > 0) ?? null,
     }));
   }
 }

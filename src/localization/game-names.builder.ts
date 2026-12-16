@@ -2,6 +2,11 @@ import { LOCALES, type Locale } from '../blizzard/blizzard.constants.js';
 import type { GameDataIndex } from '../blizzard/game-data.api.js';
 import type { NamedEntry } from '../blizzard/schemas/game-data-index.schema.js';
 import { nameKey, shortNameKey } from '../common/utils/name-key.js';
+import {
+  SEED_RERELEASE_PREFIXES,
+  originalNameOf,
+  rereleasePrefixes,
+} from '../seasons/rereleases.js';
 import type {
   GameNamesDocument,
   GameNamesResponse,
@@ -39,7 +44,10 @@ const byId = (entries: readonly NamedEntry[]): Record<string, LocalizedName> =>
  * Lookup of Blizzard names by English name: the full key first, then the short
  * form (no leading "The", nothing after a comma), as the per-boss kills match.
  */
-function byEnglishName(entries: readonly NamedEntry[]) {
+function byEnglishName(
+  entries: readonly NamedEntry[],
+  prefixes: readonly string[] = SEED_RERELEASE_PREFIXES,
+) {
   const full = new Map<string, LocalizedName>();
   const short = new Map<string, LocalizedName>();
 
@@ -58,13 +66,10 @@ function byEnglishName(entries: readonly NamedEntry[]) {
   // A season re-release ("Awakened Amirdrassil", "Fated Castle Nathria") has no
   // journal entry of its own: it takes the original's name, without the prefix.
   return (name: string): LocalizedName | null => {
-    const base = name.replace(RERELEASE_PREFIX, '');
+    const base = originalNameOf(name, prefixes);
     return find(name) ?? (base !== name ? find(base) : null);
   };
 }
-
-/** Raider.io's prefix on a season re-release of an older raid and its bosses. */
-const RERELEASE_PREFIX = /^(awakened|fated)\s+/i;
 
 /**
  * Every translated name, matched to what this API answers with. Pure: the
@@ -92,8 +97,10 @@ export function buildGameNames(
     else unmatched.dungeons.push(dungeon.slug);
   }
 
-  const instanceByName = byEnglishName(indexes.journalInstances);
-  const encounterByName = byEnglishName(indexes.journalEncounters);
+  // Re-release prefixes read off the catalogue's raid names, Fated and Awakened always.
+  const prefixes = rereleasePrefixes(catalogue.raids.map((raid) => raid.name));
+  const instanceByName = byEnglishName(indexes.journalInstances, prefixes);
+  const encounterByName = byEnglishName(indexes.journalEncounters, prefixes);
   const raids: Record<string, LocalizedRaid> = {};
   for (const raid of catalogue.raids) {
     const name = instanceByName(raid.name);

@@ -44,6 +44,22 @@ export function parseBracket(bracket: string): BracketKey | null {
 
 const unique = <T>(values: readonly T[]): T[] => [...new Set(values)];
 
+/**
+ * Ladder names in season rewards that `parseBracket` does not know, the
+ * aggregates aside: a bracket Blizzard added, whose cutoffs are left out
+ * until this service and Rankwarden read it (`PvpSeasonsService` logs them).
+ */
+export function unknownBrackets(sources: readonly { rewards?: { bracket: string }[] | null }[]) {
+  const names = sources.flatMap((source) => (source.rewards ?? []).map((r) => r.bracket));
+
+  return unique(
+    names.filter(
+      (bracket) =>
+        !parseBracket(bracket) && !SPEC_FAMILIES.some((family) => bracket === `${family}-overall`),
+    ),
+  );
+}
+
 /** The rewards of one ladder folded into one cutoff, per faction where Blizzard split it. */
 export function cutoffFrom(rewards: readonly SeasonReward[]): Cutoff {
   const split = rewards.filter((reward) => reward.faction !== null);

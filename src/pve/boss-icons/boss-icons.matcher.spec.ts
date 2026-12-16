@@ -63,11 +63,6 @@ describe('boss icons matcher', () => {
     expect(choose('Zul, Reborn', 'Uldir')).toBe(12830);
   });
 
-  it('matches a re-release under its original boss and raid', () => {
-    expect(choose("Fated Artificer Xy'mox", 'Fated Sepulcher of the First Ones')).toBe(15481);
-    expect(choose("Fated Artificer Xy'mox", 'Fated Castle Nathria')).toBe(14359);
-  });
-
   it('takes an exact name even when the description names another raid, as a tier does', () => {
     // `tier-mn-1` bundles The Voidspire, The Dreamrift and March on Quel'Danas.
     expect(choose('Imperator Averzian', 'Midnight Season 1')).toBe(42000);

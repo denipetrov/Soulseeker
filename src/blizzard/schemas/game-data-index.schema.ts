@@ -41,3 +41,9 @@ export const playableSpecializationSchema = z.looseObject({
   playable_class: z.looseObject({ id: z.number().int() }),
   role: z.looseObject({ type: z.string() }),
 });
+
+/** `data/wow/playable-race/{id}`: only its faction is read (`ALLIANCE`, `HORDE`, `NEUTRAL`). */
+export const playableRaceSchema = z.looseObject({
+  id: z.number().int(),
+  faction: z.looseObject({ type: z.string() }),
+});

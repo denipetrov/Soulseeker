@@ -21,7 +21,12 @@ import { CURRENT_SEASON, MplusSeasonResolver } from '../shared/mplus-season.reso
 import type { PveTierListQuery } from './dto/pve-tier-list-query.dto.js';
 import type { PveTierListResponse } from './pve-tier-list.types.js';
 
-/** Keystone Master: the Mythic+ counterpart of the PvP tier list's 1500 rating. */
+/**
+ * Keystone Master: the Mythic+ counterpart of the PvP tier list's 1500 rating.
+ * The season's own Keystone Master score is used (`keystoneMasterScore`, from
+ * Raider.io's keystone-title cutoffs), so a season that rescales scores moves
+ * the floor with it; this is the fallback where none is recorded.
+ */
 export const MPLUS_MIN_SCORE = 2_000;
 
 /**
@@ -35,7 +40,8 @@ export const MPLUS_MIN_SCORE = 2_000;
  * - the top 5,000 characters' class and spec — through `mplus_score_board`,
  *   the regions merged in score order on `world` — every character, as the
  *   leaderboard lists them (all are fully covered at that depth);
- * - every **fully covered** character at or above Keystone Master (2000),
+ * - every **fully covered** character at or above the season's Keystone
+ *   Master score (2000 so far; `MPLUS_MIN_SCORE` when the season has none),
  *   grouped by spec with count and mean score, through `mplus_covered_board`.
  *   A partially covered character's score is a partial sum (443 on average
  *   over one dungeon, against 3,691 over all eight), so counting them would
@@ -82,6 +88,8 @@ export class PveTierListService {
   private async compute(region: string, season: string): Promise<PveTierListResponse | null> {
     const characters = this.mongo.collection<MplusCharacterDocument>(Collections.MplusCharacters);
     const scope = region === WORLD ? 'world' : 'region';
+    const seasonEntry = await this.catalogue.mplusSeason(season);
+    const minScore = seasonEntry?.keystoneMasterScore ?? MPLUS_MIN_SCORE;
     const inRegion: Filter<MplusCharacterDocument> =
       region === WORLD
         ? { region: { $in: [...RAIDERIO_REGIONS] } }
@@ -89,11 +97,11 @@ export class PveTierListService {
     const covered: Filter<MplusCharacterDocument> = {
       season,
       isFullyCovered: true,
-      mythicScore: { $gte: MPLUS_MIN_SCORE },
+      mythicScore: { $gte: minScore },
     };
     if (region !== WORLD) covered.region = inRegion.region;
 
-    const [top, grouped, seasonEntry] = await Promise.all([
+    const [top, grouped] = await Promise.all([
       characters
         .find(
           { season, ...inRegion },
@@ -120,7 +128,6 @@ export class PveTierListService {
           { hint: MplusBoardIndexes.live.covered[scope] },
         )
         .toArray(),
-      this.catalogue.mplusSeason(season),
     ]);
 
     // Rankwarden stores ids, not slugs: an id the spec table lacks cannot be
@@ -147,7 +154,7 @@ export class PveTierListService {
       );
     }
 
-    const specs = scoreTierList(refs, groups, allSpecs(), MPLUS_MIN_SCORE);
+    const specs = scoreTierList(refs, groups, allSpecs(), minScore);
     if (specs.length === 0) return null;
 
     return {
@@ -155,7 +162,7 @@ export class PveTierListService {
       season,
       seasonName: seasonEntry?.name ?? null,
       computedAt: new Date().toISOString(),
-      minScore: MPLUS_MIN_SCORE,
+      minScore,
       topRows: refs.length,
       topClassified: refs.filter((ref) => ref.class && ref.spec).length,
       classified: groups.reduce((sum, group) => sum + group.count, 0),

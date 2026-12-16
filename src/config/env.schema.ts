@@ -283,6 +283,8 @@ export const envSchema = z.object({
     ['specializationId'],
   ),
   BLIZZARD_PATH_PLAYABLE_RACES: pathTemplate('data/wow/playable-race/index', []),
+  /** One race's faction, for a race Blizzard adds under a name it uses twice (`SpecsJob`). */
+  BLIZZARD_PATH_PLAYABLE_RACE: pathTemplate('data/wow/playable-race/{raceId}', ['raceId']),
   BLIZZARD_PATH_TALENT_TREES: pathTemplate('data/wow/talent-tree/index', []),
   BLIZZARD_PATH_KEYSTONE_AFFIXES: pathTemplate('data/wow/keystone-affix/index', []),
   BLIZZARD_PATH_KEYSTONE_DUNGEONS: pathTemplate('data/wow/mythic-keystone/dungeon/index', []),

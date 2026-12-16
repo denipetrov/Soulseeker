@@ -12,6 +12,7 @@ import {
   listOf,
   parseBracket,
   seasonFrom,
+  unknownBrackets,
 } from './pvp-season.mapper.js';
 
 const reward = (
@@ -90,6 +91,23 @@ describe('parseBracket', () => {
     expect(parseBracket('shuffle-overall')).toBeNull();
     expect(parseBracket('shuffle-')).toBeNull();
     expect(parseBracket('5v5')).toBeNull();
+  });
+});
+
+describe('unknownBrackets', () => {
+  it('names ladders parseBracket does not read, once each, aggregates aside', () => {
+    const rewards = (...brackets: string[]) => ({
+      rewards: brackets.map((bracket) => ({ bracket })),
+    });
+
+    expect(
+      unknownBrackets([
+        rewards('3v3', 'shuffle-overall', 'blitz-overall', 'shuffle-mage-fire', '5v5'),
+        rewards('5v5', 'skirmish-overall'),
+        { rewards: null },
+        {},
+      ]),
+    ).toEqual(['5v5', 'skirmish-overall']);
   });
 });
 

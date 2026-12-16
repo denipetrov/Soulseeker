@@ -16,8 +16,9 @@
  *   Castle Nathria and the Sepulcher) gets its own raid's, and a raid that
  *   bundles others (`tier-mn-1`: The Voidspire, The Dreamrift, March on
  *   Quel'Danas) still gets its exact names.
- * - **Re-releases** (Fated, Awakened) have no achievements of their own: their
- *   bosses and raid are matched under the original names.
+ * - **Re-releases** (Fated, Awakened) have no achievements of their own: the
+ *   job passes their bosses and raid under the original names
+ *   (`originalNameOf`), so the names here never carry the prefix.
  */
 
 /** An achievement that could be a boss's: id, name, and the name's letters after `Mythic: `. */
@@ -38,9 +39,6 @@ export const lettersOf = (text: string): string =>
     .toLowerCase()
     .replace(/[^a-z]/g, '');
 
-/** "Fated Sludgefist" → "Sludgefist"; "Awakened Vault of the Incarnates" → "Vault of the Incarnates". */
-export const originalName = (name: string): string => name.replace(/^(Fated|Awakened) /i, '');
-
 /** The `Mythic: …` achievements of Blizzard's index, without the Guild Run copies. */
 export function mythicAchievements(index: { id: number; name: string }[]): MythicAchievement[] {
   return index
@@ -57,10 +55,9 @@ export function candidatesFor(
   bossName: string,
   achievements: readonly MythicAchievement[],
 ): MythicAchievement[] {
-  const name = originalName(bossName);
-  const full = lettersOf(name);
+  const full = lettersOf(bossName);
   // Before any comma or leading "the": "Sikran, Captain of the Sureki" → "sikran".
-  const short = lettersOf(name.split(',')[0]!.replace(/^the /i, ''));
+  const short = lettersOf(bossName.split(',')[0]!.replace(/^the /i, ''));
 
   return achievements.filter(
     (achievement) =>
@@ -76,7 +73,7 @@ export function candidatesFor(
  * only candidate and named exactly as the boss, which nothing could beat.
  */
 export function needsDescriptions(bossName: string, candidates: readonly MythicAchievement[]) {
-  const full = lettersOf(originalName(bossName));
+  const full = lettersOf(bossName);
   return !(candidates.length === 1 && candidates[0]!.letters === full);
 }
 
@@ -87,8 +84,8 @@ export function chooseAchievement(
   candidates: readonly MythicAchievement[],
   descriptionOf: (id: number) => string | null | undefined,
 ): MythicAchievement | null {
-  const full = lettersOf(originalName(bossName));
-  const raid = lettersOf(originalName(raidName).replace(/^the /i, ''));
+  const full = lettersOf(bossName);
+  const raid = lettersOf(raidName.replace(/^the /i, ''));
 
   const scored = candidates
     .map((achievement) => ({

@@ -9,7 +9,14 @@ import { MongoService } from '../../database/mongo.service.js';
 import { CacheService } from '../../redis/cache.service.js';
 import { CurrentSeasons } from '../../seasons/current-seasons.service.js';
 import type { ArchiveSeasonDocument, SeasonStateDocument } from '../entities/season.entity.js';
-import { buildSeasons, cutoffOf, indexOf, listOf, seasonKeyOf } from './pvp-season.mapper.js';
+import {
+  buildSeasons,
+  cutoffOf,
+  indexOf,
+  listOf,
+  seasonKeyOf,
+  unknownBrackets,
+} from './pvp-season.mapper.js';
 import type {
   Cutoff,
   PvpSeason,
@@ -229,6 +236,10 @@ export class PvpSeasonsService {
     ]);
 
     const seasons = buildSeasons(archived, live);
+    const unknown = unknownBrackets([...archived, ...live]);
+    if (unknown.length > 0) {
+      this.logger.warn(`Season rewards on brackets not read here, left out: ${unknown.join(', ')}`);
+    }
     const entries = new Map<string, unknown>([
       [INDEX_KEY, indexOf(seasons)],
       [LIST_KEY, listOf(seasons)],
