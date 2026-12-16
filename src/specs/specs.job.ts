@@ -7,7 +7,7 @@ import { ConfigService } from '@nestjs/config';
 import { SpecRole } from '@denipetrov/spirit-link/constants';
 import { RunLogger } from '@denipetrov/spirit-link/logging';
 
-import { GameDataApi } from '../blizzard/game-data.api.js';
+import { GameDataApi, type PlayableRaceRecord } from '../blizzard/game-data.api.js';
 import type { NamedEntry } from '../blizzard/schemas/game-data-index.schema.js';
 import { isKnownRace, useRaceIds, type RaceIds } from '../characters/races.js';
 import { describeError } from '../common/utils/errors.js';
@@ -24,17 +24,27 @@ import {
 import { CacheService } from '../redis/cache.service.js';
 import { DailyPass } from '../redis/daily-pass.js';
 import { RedisService } from '../redis/redis.service.js';
+import {
+  numberExpansions,
+  usePlayableData,
+  type Expansion,
+  type Faction,
+  type PlayableData,
+  type PlayableRace,
+} from './playable-data.js';
 
-/** Blizzard's table in Redis, under the cache prefix: one value for every replica. */
 /** The specs pass covers one thing, Blizzard's lists: done is done for the day. */
 const SPECS_PASS_FINGERPRINT = 'lists';
 
+/** Blizzard's table in Redis, under the cache prefix: one value for every replica. */
 export const SPECS_CACHE_KEY = 'game:specs';
 /** Races Blizzard lists that `src/characters/races.ts` lacks, by English name. */
 export const RACES_CACHE_KEY = 'game:races';
+/** Names in every language, hero trees, races and expansions (`PlayableData`). */
+export const PLAYABLE_CACHE_KEY = 'game:playable';
 /** Kept long past the daily pass that renews it, so a pass that cannot run takes nothing away. */
 const SPECS_TTL_SECONDS = 30 * 86_400;
-/** Spec records read at once, for the specs the seed does not have. */
+/** Blizzard records read at once. */
 const CONCURRENCY = 4;
 
 /** Blizzard's role types, as this service spells roles. */
@@ -42,6 +52,12 @@ const ROLES_BY_TYPE: Record<string, SpecRole> = {
   TANK: SpecRole.Tank,
   HEALER: SpecRole.Healer,
   DAMAGE: SpecRole.Dps,
+};
+
+const FACTIONS: Record<string, Faction> = {
+  ALLIANCE: 'alliance',
+  HORDE: 'horde',
+  NEUTRAL: 'neutral',
 };
 
 /** What one pass did. */
@@ -54,35 +70,58 @@ export interface SpecsPass {
   unreleased: number;
   /** Races Blizzard lists that the seed does not, by English name. */
   newRaces: string[];
+  races: number;
+  expansions: number;
   /** Blizzard requests the pass made. */
   requests: number;
 }
 
+/** `work` over `items`, `CONCURRENCY` at a time, in the items' order. */
+async function inPool<T, R>(items: readonly T[], work: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = new Array<R>(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: CONCURRENCY }, async () => {
+      while (next < items.length) {
+        const index = next++;
+        results[index] = await work(items[index]!);
+      }
+    }),
+  );
+  return results;
+}
+
 /**
- * Keeps the spec table (`src/pvp/specs.ts`) and the race ids
- * (`src/characters/races.ts`) in step with Blizzard, so a class or spec
- * Blizzard adds is accepted by the filters, listed on the tier lists and hero
- * talents, and named on the PvE boards, and a new race gets its id on
- * character pages, without a deploy.
+ * Keeps the spec table (`src/pvp/specs.ts`), the race ids
+ * (`src/characters/races.ts`) and `PlayableData` (`GET /classes-and-specs`,
+ * `/races`, `/expansions`) in step with Blizzard, so a class or spec Blizzard
+ * adds is accepted by the filters, listed on the tier lists and hero talents,
+ * and named on the PvE boards, and a new race gets its id on character pages,
+ * without a deploy.
  *
  * - Each replica, at start-up and every `SPECS_RETRY_SECONDS` (an hour), takes
- *   the table stored in Redis (`ss:cache:game:specs`), then runs a pass unless
- *   one finished within `SPECS_REFRESH_SECONDS` (`ss:job:specs:done`). One
- *   replica runs it, holding `ss:job:specs:lock` (10 minutes, so a killed pod
- *   does not block the day). A pass that fails stamps nothing, so another look
- *   within the hour retries.
- * - A pass reads Blizzard's class and spec indexes (2 requests). A spec of
- *   spirit-link's list is taken from it; only a spec it does not have costs a
- *   request for its class and role. On 16 December 2026 that is three, Witch,
- *   Slayer and Inquisitor, which Blizzard lists but answers 404 for: not
- *   released, so not taken, and asked again each pass until they are.
- * - A spec counts only with a class Blizzard lists. The table never drops
- *   below spirit-link's (`useSpecTable`).
- * - Races: Blizzard's race index (1 request); a name the hand list lacks takes
- *   its id, or, when Blizzard lists it twice (Pandaren, Dracthyr, Earthen),
- *   each record's faction (one request each, neutral skipped). Stored apart
- *   (`ss:cache:game:races`); the hand list always wins (`useRaceIds`). On 16
- *   December 2026 all 31 races are in the hand list.
+ *   what is stored in Redis (`ss:cache:game:specs`, `…:races`, `…:playable`),
+ *   then runs a pass unless one finished within `SPECS_REFRESH_SECONDS`
+ *   (`ss:job:specs:done`). One replica runs it, holding `ss:job:specs:lock`
+ *   (10 minutes, so a killed pod does not block the day). A pass that fails
+ *   stamps nothing, so another look within the hour retries.
+ * - Specs: the class and spec indexes, then every spec's record (its class,
+ *   role and hero talent trees). A spec Blizzard lists without a record (404)
+ *   is not released and not taken: on 16 December 2026 Witch, Slayer and
+ *   Inquisitor. A spec counts only with a class Blizzard lists. The table
+ *   never drops below spirit-link's (`useSpecTable`).
+ * - Races: the race index, then every race's record (faction, allied race,
+ *   classes; classes Blizzard has not released are left out). A name the hand
+ *   list lacks takes its id, or one per faction when Blizzard lists it twice
+ *   (Pandaren, Dracthyr, Earthen); the hand list always wins (`useRaceIds`).
+ * - Expansions: the encounter journal's tiers. One of them, "Current Season",
+ *   is no expansion: it lists instances that belong to others. A tier is kept
+ *   when one of its instances names it as its expansion; its least-shared
+ *   instances are asked first, so a real tier costs one request. Kept tiers in
+ *   journal id order are numbered from 0, as `expansionId` (Midnight is 11).
+ * - About 120 Blizzard requests a day, in about 10 s, on 16 December 2026:
+ *   4 indexes, 43 spec, 31 race and 13 tier records, and the instance records
+ *   that tell the tiers apart.
  * - Blizzard has no melee and ranged: a damage spec spirit-link lacks matches
  *   `role=dps` but neither sub-role, and each pass logs it at warn until a
  *   spirit-link release lists it.
@@ -118,7 +157,7 @@ export class SpecsJob implements OnApplicationBootstrap, OnApplicationShutdown {
     this.timer = null;
   }
 
-  /** Takes the stored table, then runs a pass if this replica gets the day's claim. */
+  /** Takes what is stored, then runs a pass if this replica gets the day's claim. */
   async check(): Promise<SpecsPass | null> {
     await this.loadStored();
     const token = await this.daily.begin(SPECS_PASS_FINGERPRINT);
@@ -134,20 +173,22 @@ export class SpecsJob implements OnApplicationBootstrap, OnApplicationShutdown {
     }
   }
 
-  /** The tables in Redis, put in use; false when there are none (or no Redis). */
+  /** What Redis holds, put in use; false when there is no spec table (or no Redis). */
   async loadStored(): Promise<boolean> {
-    const [stored, races] = await Promise.all([
+    const [stored, races, playable] = await Promise.all([
       this.cache.get<SpecTable>(SPECS_CACHE_KEY),
       this.cache.get<RaceIds>(RACES_CACHE_KEY),
+      this.cache.get<PlayableData>(PLAYABLE_CACHE_KEY),
     ]);
     if (races) useRaceIds(races);
+    if (playable) usePlayableData(playable);
     if (!stored) return false;
 
     useSpecTable(stored);
     return true;
   }
 
-  /** Reads Blizzard's classes and specs, stores them for every replica and puts them in use. */
+  /** Reads Blizzard's lists, stores them for every replica and puts them in use. */
   async pass(): Promise<SpecsPass> {
     let requests = 0;
     const counted = <T>(request: () => Promise<T>) => {
@@ -155,67 +196,77 @@ export class SpecsJob implements OnApplicationBootstrap, OnApplicationShutdown {
       return request();
     };
 
-    const [classIndex, specIndex, raceIndex] = await Promise.all([
+    const [classIndex, specIndex, raceIndex, tiers] = await Promise.all([
       counted(() => this.gameData.index('classes')),
       counted(() => this.gameData.index('specializations')),
       counted(() => this.gameData.index('races')),
+      counted(() => this.gameData.journalExpansions()),
     ]);
-    const races = await this.newRaces(raceIndex, counted);
 
     const classes: GameClass[] = classIndex.flatMap((entry) => {
       const name = entry.name.en_US;
       return name ? [{ id: entry.id, slug: slugOfName(name), name }] : [];
     });
     const classById = new Map(classes.map((cls) => [cls.id, cls]));
-    const seed = new Map(SEED_SPEC_TABLE.specs.map((spec) => [spec.id, spec]));
+    const seed = new Set(SEED_SPEC_TABLE.specs.map((spec) => spec.id));
 
+    const specEntries = specIndex.filter((entry) => entry.name.en_US);
+    const specRecords = await inPool(specEntries, (entry) =>
+      counted(() => this.gameData.playableSpecialization(entry.id)),
+    );
     const specs: GameSpec[] = [];
-    const unknown: { id: number; name: string }[] = [];
-    for (const entry of specIndex) {
-      const name = entry.name.en_US;
-      if (!name) continue;
-      const known = seed.get(entry.id);
-      if (known) specs.push({ ...known, name, slug: slugOfName(name) });
-      else unknown.push({ id: entry.id, name });
-    }
-
+    const specData: PlayableData['specs'] = {};
     let unreleased = 0;
-    const queue = [...unknown];
-    const worker = async () => {
-      for (let next = queue.shift(); next; next = queue.shift()) {
-        const record = await counted(() => this.gameData.playableSpecialization(next.id));
-        const cls = record ? classById.get(record.classId) : undefined;
-        const role = record ? ROLES_BY_TYPE[record.role] : undefined;
-        if (!record || !cls) {
-          unreleased += 1;
-          continue;
-        }
-        if (!role) {
-          this.logger.warn(`Spec ${next.name} (${next.id}) has an unknown role ${record.role}`);
-          continue;
-        }
-        specs.push({
-          id: next.id,
-          slug: slugOfName(next.name),
-          name: next.name,
-          classId: cls.id,
-          class: cls.slug,
-          role,
-        });
+    specEntries.forEach((entry, index) => {
+      const record = specRecords[index];
+      const cls = record ? classById.get(record.classId) : undefined;
+      const role = record ? ROLES_BY_TYPE[record.role] : undefined;
+      const name = entry.name.en_US!;
+      if (!record || !cls) {
+        unreleased += 1;
+        return;
       }
-    };
-    await Promise.all(Array.from({ length: CONCURRENCY }, worker));
+      if (!role) {
+        this.logger.warn(`Spec ${name} (${entry.id}) has an unknown role ${record.role}`);
+        return;
+      }
+      specs.push({
+        id: entry.id,
+        slug: slugOfName(name),
+        name,
+        classId: cls.id,
+        class: cls.slug,
+        role,
+      });
+      specData[entry.id] = {
+        name: entry.name,
+        heroTalents: record.heroTalents.map((tree) => ({ id: tree.id, name: tree.name })),
+      };
+    });
 
-    const table: SpecTable = {
-      classes,
-      specs: specs.filter((spec) => classById.has(spec.classId)),
+    const raceRecords = await inPool(raceIndex, (entry) =>
+      counted(() => this.gameData.playableRace(entry.id)),
+    );
+    const playableRaces = this.playableRaces(raceIndex, raceRecords, classById);
+    const races = this.newRaces(playableRaces);
+    const expansions = await this.expansions(tiers, counted);
+
+    const table: SpecTable = { classes, specs };
+    const playable: PlayableData = {
+      builtAt: new Date().toISOString(),
+      classes: Object.fromEntries(classIndex.map((entry) => [entry.id, entry.name])),
+      specs: specData,
+      races: playableRaces,
+      expansions,
     };
     await Promise.all([
       this.cache.set(SPECS_CACHE_KEY, table, SPECS_TTL_SECONDS),
       this.cache.set(RACES_CACHE_KEY, races, SPECS_TTL_SECONDS),
+      this.cache.set(PLAYABLE_CACHE_KEY, playable, SPECS_TTL_SECONDS),
     ]);
     useSpecTable(table);
     useRaceIds(races);
+    usePlayableData(playable);
 
     const beyondSeed = table.specs.filter((spec) => !seed.has(spec.id));
     const noSubRole = beyondSeed.filter(
@@ -230,7 +281,8 @@ export class SpecsJob implements OnApplicationBootstrap, OnApplicationShutdown {
     this.logger.log(
       `Specs: ${table.classes.length} classes, ${table.specs.length} specs ` +
         `(${beyondSeed.length} beyond spirit-link, ${unreleased} unreleased), ` +
-        `${Object.keys(races).length} new races, ${requests} Blizzard requests`,
+        `${playableRaces.length} races (${Object.keys(races).length} new), ` +
+        `${expansions.length} expansions, ${requests} Blizzard requests`,
     );
 
     return {
@@ -239,46 +291,120 @@ export class SpecsJob implements OnApplicationBootstrap, OnApplicationShutdown {
       beyondSeed: beyondSeed.map((spec) => `${spec.class}-${spec.slug}`),
       newRaces: Object.keys(races),
       unreleased,
+      races: playableRaces.length,
+      expansions: expansions.length,
       requests,
     };
   }
 
-  /**
-   * The races of Blizzard's index the seed lacks, by English name. A name with
-   * one id takes it; a name with several (one per faction, as Pandaren,
-   * Dracthyr, Earthen) costs a record per id for its faction, the neutral one
-   * left out. A name whose factions cannot be told apart is logged and skipped.
-   */
-  private async newRaces(
+  /** Every race with its record, by id; classes Blizzard has not released are left out. */
+  private playableRaces(
     index: NamedEntry[],
-    counted: <T>(request: () => Promise<T>) => Promise<T>,
-  ): Promise<RaceIds> {
-    const idsByName = new Map<string, number[]>();
-    for (const entry of index) {
-      const name = entry.name.en_US;
+    records: PlayableRaceRecord[],
+    classById: ReadonlyMap<number, GameClass>,
+  ): PlayableRace[] {
+    return index
+      .flatMap((entry, position) => {
+        const record = records[position]!;
+        const faction = FACTIONS[record.faction];
+        if (!faction) {
+          this.logger.warn(`Race ${entry.id} has an unknown faction ${record.faction}`);
+          return [];
+        }
+        return [
+          {
+            id: entry.id,
+            name: entry.name,
+            faction,
+            isAlliedRace: record.isAlliedRace,
+            classIds: record.classIds.filter((id) => classById.has(id)).sort((a, b) => a - b),
+          },
+        ];
+      })
+      .sort((a, b) => a.id - b.id);
+  }
+
+  /**
+   * The races the hand list lacks, by English name. A name with one id takes
+   * it; a name with several (one per faction, as Pandaren, Dracthyr, Earthen)
+   * takes each faction's, the neutral one left out. A name whose factions
+   * cannot be told apart is logged and skipped.
+   */
+  private newRaces(races: readonly PlayableRace[]): RaceIds {
+    const byName = new Map<string, PlayableRace[]>();
+    for (const race of races) {
+      const name = race.name.en_US;
       if (!name || isKnownRace(name)) continue;
-      idsByName.set(name, [...(idsByName.get(name) ?? []), entry.id]);
+      byName.set(name, [...(byName.get(name) ?? []), race]);
     }
 
-    const races: Record<string, number | { alliance: number; horde: number }> = {};
-    for (const [name, ids] of idsByName) {
-      if (ids.length === 1) {
-        races[name] = ids[0]!;
+    const added: Record<string, number | { alliance: number; horde: number }> = {};
+    for (const [name, entries] of byName) {
+      if (entries.length === 1) {
+        added[name] = entries[0]!.id;
         continue;
       }
-      const sides: Partial<Record<'alliance' | 'horde', number>> = {};
-      for (const id of ids) {
-        const faction = (await counted(() => this.gameData.playableRaceFaction(id))).toLowerCase();
-        if (faction === 'alliance' || faction === 'horde') sides[faction] = id;
-      }
-      if (sides.alliance !== undefined && sides.horde !== undefined) {
-        races[name] = { alliance: sides.alliance, horde: sides.horde };
+      const alliance = entries.find((race) => race.faction === 'alliance');
+      const horde = entries.find((race) => race.faction === 'horde');
+      if (alliance && horde) {
+        added[name] = { alliance: alliance.id, horde: horde.id };
       } else {
-        this.logger.warn(`Race ${name} (${ids.join(', ')}): factions not told apart, skipped`);
+        this.logger.warn(
+          `Race ${name} (${entries.map((race) => race.id).join(', ')}): factions not told apart, skipped`,
+        );
       }
     }
 
-    return races;
+    return added;
+  }
+
+  /**
+   * The journal's tiers that are expansions, numbered as `expansionId`. A tier
+   * is one when an instance it lists names it as its expansion; "Current
+   * Season" lists only other expansions' instances. A tier listing nothing yet
+   * (an expansion just announced) is kept.
+   */
+  private async expansions(
+    tiers: NamedEntry[],
+    counted: <T>(request: () => Promise<T>) => Promise<T>,
+  ): Promise<Expansion[]> {
+    const instances = await inPool(tiers, (tier) =>
+      counted(() => this.gameData.journalExpansionInstances(tier.id)),
+    );
+    const listings = new Map<number, number>();
+    for (const ids of instances) {
+      for (const id of ids) listings.set(id, (listings.get(id) ?? 0) + 1);
+    }
+
+    const homes = new Map<number, Promise<number | null>>();
+    const homeOf = (id: number) => {
+      let home = homes.get(id);
+      if (!home) {
+        home = counted(() => this.gameData.journalInstanceExpansion(id));
+        homes.set(id, home);
+      }
+      return home;
+    };
+
+    const kept = await inPool(tiers, async (tier) => {
+      const ids = instances[tiers.indexOf(tier)]!;
+      if (ids.length === 0) return true;
+      // The instances fewest tiers list first: the likeliest to be this tier's own.
+      const ordered = [...ids].sort((a, b) => listings.get(a)! - listings.get(b)! || a - b);
+      for (const id of ordered) {
+        if ((await homeOf(id)) === tier.id) return true;
+      }
+      return false;
+    });
+
+    const dropped = tiers.filter((_, index) => !kept[index]);
+    if (dropped.length > 0) {
+      this.logger.log(
+        `Journal tiers that are no expansion: ${dropped.map((tier) => `${tier.name.en_US ?? '?'} (${tier.id})`).join(', ')}`,
+      );
+    }
+
+    return numberExpansions(tiers.filter((_, index) => kept[index]));
   }
 
   private schedule(delayMs: number): void {

@@ -5,7 +5,7 @@ import { requiredNumber } from '../../../common/pipes/required-number.js';
 import { CORE_BRACKETS, SPEC_FAMILIES } from '../../seasons/pvp-season.types.js';
 import { checkRoleFilters, roleSchema, subRoleSchema } from '../../roles.js';
 import { classSchema } from '../../class.schema.js';
-import { isClass } from '../../specs.js';
+import { isClass, isSpecOf } from '../../specs.js';
 import { pvpBoardSchema } from '../../world.js';
 
 export const DEFAULT_PAGE_SIZE = 50;
@@ -74,7 +74,7 @@ export const leaderboardQuerySchema = z
       const [ladderClass, ...rest] = bracket.slice(family.length + 1).split('-');
       const ladderSpec = rest.join('');
 
-      if (!isClass(ladderClass ?? '') || !ladderSpec) {
+      if (!isClass(ladderClass ?? '') || !isSpecOf(ladderClass ?? '', ladderSpec)) {
         // Not echoed: an error message is no place to reflect what a client sent.
         ctx.addIssue({
           code: 'custom',

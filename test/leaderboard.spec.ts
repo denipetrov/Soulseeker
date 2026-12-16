@@ -406,6 +406,29 @@ describe('GET /pvp/leaderboard — refusals', () => {
     expect((await board('region=eu&seasonId=42&bracket=5v5')).status).toBe(400);
   });
 
+  it('400 for a spec that is not one of the class’s, as filters or in a ladder name', async () => {
+    const mixed = await board(
+      'region=eu&seasonId=42&bracket=shuffle&class=deathknight&spec=discipline',
+    );
+    expect(mixed.status).toBe(400);
+    expect(mixed.body.issues).toContainEqual({
+      path: 'spec',
+      message: 'is not a deathknight spec',
+    });
+
+    const ladder = await board('region=eu&seasonId=42&bracket=shuffle-deathknight-discipline');
+    expect(ladder.status).toBe(400);
+    expect(ladder.body.issues[0].path).toBe('bracket');
+
+    expect((await board('region=eu&seasonId=42&bracket=3v3&class=priest&spec=frost')).status).toBe(
+      400,
+    );
+    // Frost is a spec of two classes, each its own.
+    expect(
+      (await board('region=eu&seasonId=42&bracket=shuffle&class=deathknight&spec=frost')).status,
+    ).toBe(200);
+  });
+
   it('needs an access token', async () => {
     const response = await fetch(`${app.url}/pvp/leaderboard?region=eu&seasonId=42&bracket=3v3`);
 

@@ -206,6 +206,9 @@ To get the admin key in the cluster:
 | Route | Purpose |
 | --- | --- |
 | `GET /i18n/names?locale=de_DE` | Class, spec, race, hero talent, affix, dungeon, raid and boss names in one language, from Blizzard, for translating what Raider.io sends in English |
+| `GET /classes-and-specs?locale=de_DE` | Every class with its playable specs (role, sub-role) and each spec's hero talent trees: exactly what the `class` and `spec` filters accept |
+| `GET /races?locale=de_DE` | Every race by Blizzard id, with faction, allied-race flag and playable classes |
+| `GET /expansions?locale=de_DE` | Every expansion, newest first: `id` as `expansionId` elsewhere (11 Midnight), the journal id and the name |
 
 Raider.io answers in English only. The front end translates PvE names by looking them up
 by the ids and slugs every answer carries. `/pvp/character` is already translated: it takes
@@ -256,7 +259,7 @@ src/
   seasons/                    current seasons, raid and Mythic+ catalogue
   search/                     /search/suggestions
   pvp/                        PvP endpoints; specs.ts holds the class and spec table
-  specs/                      SpecsJob: Blizzard's classes, specs and races into their tables, daily
+  specs/                      SpecsJob: Blizzard's classes, specs, races and expansions, daily; /classes-and-specs, /races, /expansions
   pve/                        PvE endpoints; shared/ holds the season resolver and guild join
   localization/               /i18n/names: translated game names from Blizzard
   news/                       /news/*: Blue Tracker posts (forum_posts) and the forum client

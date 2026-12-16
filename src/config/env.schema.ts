@@ -277,19 +277,29 @@ export const envSchema = z.object({
     'data/wow/playable-specialization/index',
     [],
   ),
-  /** One specialization's class and role, for the spec table (`SpecsJob`). */
+  /** One specialization's class, role and hero talent trees, for the spec table (`SpecsJob`). */
   BLIZZARD_PATH_PLAYABLE_SPECIALIZATION: pathTemplate(
     'data/wow/playable-specialization/{specializationId}',
     ['specializationId'],
   ),
   BLIZZARD_PATH_PLAYABLE_RACES: pathTemplate('data/wow/playable-race/index', []),
-  /** One race's faction, for a race Blizzard adds under a name it uses twice (`SpecsJob`). */
+  /** One race's faction, allied-race flag and classes, for `GET /races` (`SpecsJob`). */
   BLIZZARD_PATH_PLAYABLE_RACE: pathTemplate('data/wow/playable-race/{raceId}', ['raceId']),
   BLIZZARD_PATH_TALENT_TREES: pathTemplate('data/wow/talent-tree/index', []),
   BLIZZARD_PATH_KEYSTONE_AFFIXES: pathTemplate('data/wow/keystone-affix/index', []),
   BLIZZARD_PATH_KEYSTONE_DUNGEONS: pathTemplate('data/wow/mythic-keystone/dungeon/index', []),
   BLIZZARD_PATH_JOURNAL_INSTANCES: pathTemplate('data/wow/journal-instance/index', []),
   BLIZZARD_PATH_JOURNAL_ENCOUNTERS: pathTemplate('data/wow/journal-encounter/index', []),
+  // Expansions, for `GET /expansions` (`SpecsJob`): the journal's tiers, each
+  // tier's instances, and an instance's home expansion, which tells a real
+  // expansion from the "Current Season" tier.
+  BLIZZARD_PATH_JOURNAL_EXPANSIONS: pathTemplate('data/wow/journal-expansion/index', []),
+  BLIZZARD_PATH_JOURNAL_EXPANSION: pathTemplate('data/wow/journal-expansion/{expansionId}', [
+    'expansionId',
+  ]),
+  BLIZZARD_PATH_JOURNAL_INSTANCE: pathTemplate('data/wow/journal-instance/{instanceId}', [
+    'instanceId',
+  ]),
   // Achievements, for the raid bosses' icons (`BossIconsJob`): each boss's icon
   // is its "Mythic: <boss>" achievement's.
   BLIZZARD_PATH_ACHIEVEMENTS: pathTemplate('data/wow/achievement/index', []),

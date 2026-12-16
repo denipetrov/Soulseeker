@@ -14,7 +14,10 @@ import {
 } from './schemas/achievement.schema.js';
 import {
   journalEncounterIndexSchema,
+  journalExpansionIndexSchema,
+  journalExpansionSchema,
   journalInstanceIndexSchema,
+  journalInstanceSchema,
   keystoneAffixIndexSchema,
   keystoneDungeonIndexSchema,
   playableClassIndexSchema,
@@ -25,6 +28,20 @@ import {
   talentTreeIndexSchema,
   type NamedEntry,
 } from './schemas/game-data-index.schema.js';
+
+/** A spec's record, as `SpecsJob` reads it. */
+export interface PlayableSpecialization {
+  classId: number;
+  role: string;
+  heroTalents: NamedEntry[];
+}
+
+/** A race's record, as `SpecsJob` reads it. */
+export interface PlayableRaceRecord {
+  faction: string;
+  isAlliedRace: boolean;
+  classIds: number[];
+}
 
 /** One Game Data index: path, namespace and the list it holds. */
 interface IndexSpec {
@@ -93,6 +110,7 @@ export class GameDataApi {
   private readonly achievementPaths: { index: string; one: string; media: string };
   private readonly specializationPath: string;
   private readonly racePath: string;
+  private readonly journalPaths: { expansions: string; expansion: string; instance: string };
 
   constructor(
     private readonly http: BlizzardHttpService,
@@ -113,6 +131,11 @@ export class GameDataApi {
       infer: true,
     });
     this.racePath = config.get('BLIZZARD_PATH_PLAYABLE_RACE', { infer: true });
+    this.journalPaths = {
+      expansions: config.get('BLIZZARD_PATH_JOURNAL_EXPANSIONS', { infer: true }),
+      expansion: config.get('BLIZZARD_PATH_JOURNAL_EXPANSION', { infer: true }),
+      instance: config.get('BLIZZARD_PATH_JOURNAL_INSTANCE', { infer: true }),
+    };
   }
 
   /** One index's entries, each `{ id, name: { <locale>: <name> } }`. */
@@ -151,10 +174,11 @@ export class GameDataApi {
   }
 
   /**
-   * One specialization's class id and role type (`TANK`, `HEALER`, `DAMAGE`);
-   * null when Blizzard has no such spec (404): one it lists but has not released.
+   * One specialization's class id, role type (`TANK`, `HEALER`, `DAMAGE`) and
+   * hero talent trees, each named in every language; null when Blizzard has no
+   * such spec (404): one it lists but has not released.
    */
-  async playableSpecialization(id: number): Promise<{ classId: number; role: string } | null> {
+  async playableSpecialization(id: number): Promise<PlayableSpecialization | null> {
     try {
       const payload = await this.http.get(
         this.region,
@@ -163,21 +187,63 @@ export class GameDataApi {
       );
       const spec = playableSpecializationSchema.parse(payload);
 
-      return { classId: spec.playable_class.id, role: spec.role.type };
+      return {
+        classId: spec.playable_class.id,
+        role: spec.role.type,
+        heroTalents: spec.hero_talent_trees ?? [],
+      };
     } catch (error) {
       if (error instanceof BlizzardApiError && error.isNotFound) return null;
       throw error;
     }
   }
 
-  /** One race's faction type (`ALLIANCE`, `HORDE`, `NEUTRAL`). */
-  async playableRaceFaction(id: number): Promise<string> {
+  /** One race: its faction type (`ALLIANCE`, `HORDE`, `NEUTRAL`), allied-race flag and class ids. */
+  async playableRace(id: number): Promise<PlayableRaceRecord> {
     const payload = await this.http.get(this.region, fillPath(this.racePath, { raceId: id }), {
       namespace: 'static',
       locale: null,
     });
+    const race = playableRaceSchema.parse(payload);
 
-    return playableRaceSchema.parse(payload).faction.type;
+    return {
+      faction: race.faction.type,
+      isAlliedRace: race.is_allied_race ?? false,
+      classIds: (race.playable_classes ?? []).map((cls) => cls.id),
+    };
+  }
+
+  /** The encounter journal's tiers, named in every language: the expansions and "Current Season". */
+  async journalExpansions(): Promise<NamedEntry[]> {
+    const payload = await this.http.get(this.region, this.journalPaths.expansions, {
+      namespace: 'static',
+      locale: null,
+    });
+
+    return journalExpansionIndexSchema.parse(payload).tiers;
+  }
+
+  /** The journal instance ids (dungeons, then raids) a tier lists. */
+  async journalExpansionInstances(id: number): Promise<number[]> {
+    const payload = await this.http.get(
+      this.region,
+      fillPath(this.journalPaths.expansion, { expansionId: id }),
+      { namespace: 'static', locale: 'en_US' },
+    );
+    const tier = journalExpansionSchema.parse(payload);
+
+    return [...(tier.dungeons ?? []), ...(tier.raids ?? [])].map((instance) => instance.id);
+  }
+
+  /** The journal tier an instance belongs to; null when Blizzard names none. */
+  async journalInstanceExpansion(id: number): Promise<number | null> {
+    const payload = await this.http.get(
+      this.region,
+      fillPath(this.journalPaths.instance, { instanceId: id }),
+      { namespace: 'static', locale: 'en_US' },
+    );
+
+    return journalInstanceSchema.parse(payload).expansion?.id ?? null;
   }
 
   /** The URL of an achievement's icon on Blizzard's render server; null when it has none. */

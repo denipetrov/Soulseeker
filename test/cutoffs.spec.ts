@@ -317,9 +317,23 @@ describe('GET /pvp/cutoffs with class and spec', () => {
     expect(body).toMatchObject({ total: 0, characters: [] });
   });
 
-  it('404 for a spec the season has no cutoff for, or one that does not exist', async () => {
-    expect((await cutoffs('region=eu&bracket=shuffle&class=paladin&spec=fire')).status).toBe(404);
-    expect((await cutoffs('region=eu&bracket=3v3&class=mage&spec=bogus')).status).toBe(404);
+  it('404 for a spec of the class the season has no cutoff for', async () => {
+    expect((await cutoffs('region=eu&bracket=shuffle&class=paladin&spec=holy')).status).toBe(404);
+  });
+
+  it('400 for a spec that is not one of the class’s', async () => {
+    for (const query of [
+      'region=eu&bracket=shuffle&class=deathknight&spec=discipline',
+      'region=eu&bracket=shuffle&class=paladin&spec=fire',
+      'region=eu&bracket=3v3&class=mage&spec=bogus',
+    ]) {
+      const { status, body } = await cutoffs(query);
+      expect(status, query).toBe(400);
+      expect(body.issues, query).toContainEqual({
+        path: 'spec',
+        message: expect.stringMatching(/^is not a \w+ spec$/),
+      });
+    }
   });
 
   it('400 for a class without a spec, or a spec without a class', async () => {

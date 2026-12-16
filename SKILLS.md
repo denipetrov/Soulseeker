@@ -99,7 +99,7 @@ of melee and ranged (§7, The spec table).
 | `SeasonsModule` | `CurrentSeasons` (PvP and M+ current season per region, 60 s in memory, one read at a time), `PveCatalogue` (raids and M+ seasons, in Redis), `BossIcons` (boss icon URLs, in Redis) |
 | `SearchModule` | `/search/suggestions` |
 | `PvpModule` | every `/pvp/*` route; `PvpSeasonsService`, `BoardEnricher`, `PvpSeasonRewardsService` |
-| `SpecsModule` | `SpecsJob`: Blizzard's classes and specs into the spec table, daily |
+| `SpecsModule` | `SpecsJob`: Blizzard's classes, specs, races and expansions, daily; `/classes-and-specs`, `/races`, `/expansions` (`PlayableController`) |
 | `PveModule` | every `/pve/*` route; `MplusSeasonResolver`, `GuildRefs`, `MplusSeasonsService`, `MplusRunsService`, `MplusSeasonRewardsService`, `BossIconsJob` (daily boss icon pass) |
 | `CharactersModule` | read-side entities (`src/characters/entities/`) and the shared identity DTO |
 | `NewsModule` | `/news/*`; `ForumApi` (Blizzard's forums, one post at a time), `NewsService` |
@@ -537,19 +537,43 @@ Blizzard at runtime, so a class or spec Blizzard adds needs no deploy.
     `ss:job:specs:lock` (10 min). A failed pass stamps nothing and leaves the stored table
     alone. Both jobs use `DailyPass` (`src/redis/daily-pass.ts`).
   - A pass reads Blizzard's class and spec indexes (`BLIZZARD_PATH_PLAYABLE_CLASSES`,
-    `…_SPECIALIZATIONS`). A spec spirit-link has is taken from it; only a spec it lacks
-    costs a record (`BLIZZARD_PATH_PLAYABLE_SPECIALIZATION`) for its class and role, four
-    at a time. A spec counts only with a class Blizzard lists.
-  - On 16 December 2026: 5 requests, 1.5 s, 13 classes and 40 specs, the same as
-    spirit-link (names too). Blizzard also lists Witch, Slayer and Inquisitor (1496–1498)
-    but answers 404 for their records: not released, so not taken, and asked again each
-    pass until they are.
-  - **Races, in the same pass.** Blizzard's race index (`BLIZZARD_PATH_PLAYABLE_RACES`, 1
-    request). A name the hand list in `src/characters/races.ts` lacks takes its id; one
-    Blizzard lists twice (as Pandaren, Dracthyr, Earthen) is split by each record's
-    faction (`BLIZZARD_PATH_PLAYABLE_RACE`, neutral skipped, warn if not split). Stored as
+    `…_SPECIALIZATIONS`), then every spec's record (`BLIZZARD_PATH_PLAYABLE_SPECIALIZATION`:
+    class, role, hero talent trees), four at a time. A spec counts only with a class
+    Blizzard lists; its class and role are the record's.
+  - On 16 December 2026: 120 requests, ~10 s, 13 classes and 40 specs, the same as
+    spirit-link (names too), 31 races, 12 expansions. Blizzard also lists Witch, Slayer and
+    Inquisitor (1496–1498) but answers 404 for their records: not released, so not taken,
+    and asked again each pass until they are.
+  - **Races, in the same pass.** Blizzard's race index (`BLIZZARD_PATH_PLAYABLE_RACES`),
+    then every race's record (`BLIZZARD_PATH_PLAYABLE_RACE`: faction, allied race, classes;
+    unreleased classes, 14 and 15 today, dropped). A name the hand list in
+    `src/characters/races.ts` lacks takes its id; one Blizzard lists twice (as Pandaren,
+    Dracthyr, Earthen) is split by faction (neutral skipped, warn if not split). Stored as
     `ss:cache:game:races` (30 days) and applied with `useRaceIds`; the hand list always
     wins. On 16 December 2026 all 31 of Blizzard's races are in the hand list.
+  - **Expansions, in the same pass.** The encounter journal's tiers
+    (`BLIZZARD_PATH_JOURNAL_EXPANSIONS`), each tier's instances (`…_JOURNAL_EXPANSION`)
+    and instances' home tier (`…_JOURNAL_INSTANCE`). "Current Season" (505) is a tier
+    but no expansion: it lists 17 instances, 16 of them other tiers' too, so neither its
+    name nor "all shared" tells it apart. A tier is kept when one of its instances names
+    it as its expansion (least-shared instances asked first, so a real tier costs one
+    request); a tier with no instances yet (just announced) is kept. Kept tiers in journal
+    id order are numbered from 0: `expansionId` as Raider.io and Rankwarden have it
+    (Midnight 516 → 11). The journal lists tiers out of order: never number by list order.
+  - **`PlayableData`** (`src/specs/playable-data.ts`): class and spec names in every
+    language, each spec's hero trees, the races and the expansions, stored as
+    `ss:cache:game:playable` (30 days, ~52 KB) and loaded into memory with the spec table
+    (`usePlayableData`), hourly on every replica.
+  - **Routes** (`PlayableController`, token, `?locale=` as on `/i18n/names`, answered from
+    memory, never cached in Redis):
+    - `GET /classes-and-specs`: the spec table itself, so exactly what validation
+      accepts, by class; each spec with `role`, `subRole` (`rolesOf`) and `heroTalents`
+      (`{ id, name }`, by id). Before the first pass: English names, empty hero trees,
+      `builtAt: null`.
+    - `GET /races`: every race by id (`raceId`), with `faction` (`alliance`, `horde`,
+      `neutral`), `isAlliedRace` and `classIds`. 503 before the first pass.
+    - `GET /expansions`: `{ id, journalId, name }`, newest first. 503 before the first
+      pass.
   - `SPECS_ENABLED=false` (the tests) keeps spirit-link's list and the hand-kept races.
 - **What Blizzard cannot give: melee and ranged.** Its record has a role (tank, healer,
   damage) but no sub-role. A damage spec spirit-link lacks matches `role=dps` but neither
@@ -574,7 +598,11 @@ Blizzard at runtime, so a class or spec Blizzard adds needs no deploy.
   names. Always use it: pairs, never spec names. Frost is melee for a death knight and
   ranged for a mage; Holy, Restoration and Protection each belong to two classes.
 - **Schemas.** `roleSchema` and `subRoleSchema` are the query fields.
-  `checkRoleFilters(query, ctx)` adds the shared 400s:
+  `checkRoleFilters(query, ctx)` adds the shared 400s, on every class and spec filter
+  (`/pvp/leaderboard`, `/pvp/cutoffs`, `/pve/mplus-leaderboard`):
+  - a `spec` that is not one of its `class`'s ("is not a deathknight spec"), by `isSpecOf`
+    on the live table: a spec belongs to the class Blizzard's spec record names. A spec
+    ladder name (`shuffle-deathknight-discipline`) gets the same check, as a `bracket` 400;
   - a `subRole` with `role` other than `dps` ("is only for role dps");
   - a role with `spec` ("cannot be combined with spec");
   - a `class` with no spec of the role ("has no tank spec").
@@ -2244,7 +2272,7 @@ Each endpoint has one integration file:
 | `/pve/character` | `test/pve-character.spec.ts` |
 | `/pve/guild` | `test/guild.spec.ts` |
 | `/pvp/favorites`, `/pve/favorites` | `test/favorites.spec.ts` |
-| Spec table and `SpecsJob` | `test/specs.spec.ts`, `src/pvp/specs.spec.ts` |
+| Spec table and `SpecsJob`; `/classes-and-specs`, `/races`, `/expansions` | `test/specs.spec.ts`, `src/pvp/specs.spec.ts` |
 | PvE catalogue | `test/pve-catalogue.spec.ts`, `test/season-rollover.spec.ts` (Mythic+ and PvP rollovers, the current raid) |
 | Boss icons job and store | `test/boss-icons.spec.ts`, `src/pve/boss-icons/boss-icons.matcher.spec.ts` |
 | `/pve/raids`, `/pve/raid`, `/pve/bosses` | `test/pve-raids.spec.ts`, `test/pve-raid.spec.ts`, `test/pve-bosses.spec.ts` |
@@ -2354,6 +2382,7 @@ costs real quota (a PvP page is ~14 Blizzard requests). Each S row rotates Rankw
 | `/pve/mplus-leaderboard?class=mage&spec=fire&role=dps` | 400, spec and role never together |
 | `/pvp/leaderboard?…&role=tank&subRole=melee` (any of the three endpoints) | 400, "is only for role dps" |
 | `/pvp/leaderboard?region=eu&seasonId=42&bracket=shuffle&class=priest&role=tank` | 400, "has no tank spec" |
+| `/pvp/leaderboard?region=eu&seasonId=42&bracket=shuffle&class=deathknight&spec=discipline` (or `/pvp/cutoffs`, `/pve/mplus-leaderboard`) | 400, "is not a deathknight spec" |
 | `/pvp/leaderboard?region=eu&seasonId=42&bracket=shuffle-mage-fire&role=dps` | 400, a spec ladder already names a spec |
 | `/pvp/leaderboard?region=eu&seasonId=41&bracket=3v3&role=dps` (an archived season) | 400, archived 3v3 has no class |
 | `/pvp/cutoffs?region=eu&bracket=shuffle&class=mage` (class without spec or role) | 400 |

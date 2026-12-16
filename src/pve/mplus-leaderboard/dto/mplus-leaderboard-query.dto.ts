@@ -8,7 +8,6 @@ import {
 } from '../../../pvp/leaderboard/dto/leaderboard-query.dto.js';
 import { checkRoleFilters, ROLES, subRoleSchema } from '../../../pvp/roles.js';
 import { classSchema } from '../../../pvp/class.schema.js';
-import { specsOf } from '../../../pvp/specs.js';
 import { slugSchema, WORLD } from '../../bosses/dto/bosses-query.dto.js';
 import { CURRENT_SEASON } from '../../shared/mplus-season.resolver.js';
 
@@ -77,9 +76,6 @@ export const mplusLeaderboardQuerySchema = z
       ctx.addIssue({ code: 'custom', path: ['spec'], message: 'needs class' });
     }
     checkRoleFilters(query, ctx);
-    if (query.spec && query.class && !specsOf(query.class).includes(query.spec)) {
-      ctx.addIssue({ code: 'custom', path: ['spec'], message: `is not a ${query.class} spec` });
-    }
     if ((query.page - 1) * query.pageSize > MAX_OFFSET) {
       ctx.addIssue({ code: 'custom', path: ['page'], message: `is past row ${MAX_OFFSET}` });
     }

@@ -125,6 +125,12 @@ export const isClass = (slug: string): boolean => current.classBySlug.has(slug);
 /** A class's spec slugs, alphabetical; empty for an unknown class. */
 export const specsOf = (cls: string): readonly string[] => current.specsByClass.get(cls) ?? [];
 
+/**
+ * Whether `spec` is one of `cls`'s specs in the live table: `deathknight` and
+ * `discipline` is not. A spec belongs to the class Blizzard's spec record names.
+ */
+export const isSpecOf = (cls: string, spec: string): boolean => specsOf(cls).includes(spec);
+
 /** Every class and spec pair, by class then spec: what a tier list is drawn from. */
 export const allSpecs = (): readonly { class: string; spec: string }[] => current.pairs;
 

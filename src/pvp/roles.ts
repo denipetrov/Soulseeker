@@ -1,7 +1,7 @@
 import { SPECIALIZATIONS, SpecRole, SpecSubRole } from '@denipetrov/spirit-link/constants';
 import { z } from 'zod';
 
-import { allSpecs, specOf } from './specs.js';
+import { allSpecs, isSpecOf, specOf } from './specs.js';
 
 /** `tank`, `healer`, `dps`: spirit-link's `SpecRole`, as Raider.io and Rankwarden spell roles. */
 export const ROLES = Object.values(SpecRole);
@@ -91,7 +91,8 @@ export const subRoleSchema = z
   });
 
 /**
- * The rules every role filter shares, as validation issues: a sub-role is a
+ * The rules every class, spec and role filter shares, as validation issues: a
+ * spec must be one of its class's (no Discipline Death Knight), a sub-role is a
  * kind of dps, a spec already has a role, and a class must have a spec that
  * fits (a priest has no tank spec). False when it added an issue.
  */
@@ -106,6 +107,10 @@ export function checkRoleFilters(
 ): boolean {
   const { role, subRole } = query;
 
+  if (query.class && query.spec && !isSpecOf(query.class, query.spec)) {
+    ctx.addIssue({ code: 'custom', path: ['spec'], message: `is not a ${query.class} spec` });
+    return false;
+  }
   if (subRole && role && role !== SpecRole.Dps) {
     ctx.addIssue({ code: 'custom', path: ['subRole'], message: 'is only for role dps' });
     return false;
