@@ -3,14 +3,13 @@ import { ConfigService } from '@nestjs/config';
 import type { Filter } from 'mongodb';
 
 import type { ArchiveEntry, RatingRow } from '../../characters/entities/character.entity.js';
-import type { Region } from '../../blizzard/blizzard.constants.js';
 import type { Env } from '../../config/env.schema.js';
-import { Collections, type ReadCollection } from '../../database/collections.js';
+import { Collections, RATING_COLLECTIONS } from '../../database/collections.js';
 import { MongoService } from '../../database/mongo.service.js';
 import { HiddenList } from '../../hidden/hidden-list.service.js';
 import { CacheService } from '../../redis/cache.service.js';
 import { PvpSeasonsService } from '../seasons/pvp-seasons.service.js';
-import { regionsOf, WORLD, type PvpBoard } from '../world.js';
+import { inRegions, regionsOf, WORLD, type PvpBoard } from '../world.js';
 import { specsMatching } from '../roles.js';
 import {
   CORE_BRACKETS,
@@ -25,14 +24,6 @@ import { archivedEntry } from './leaderboard.mapper.js';
 import type { LeaderboardResponse } from './leaderboard.types.js';
 
 /** The flat ratings collection each ladder family lives in. */
-const RATING_COLLECTIONS: Record<LeaderboardBracket, ReadCollection> = {
-  '2v2': Collections.Ratings2v2,
-  '3v3': Collections.Ratings3v3,
-  rbg: Collections.RatingsRbg,
-  shuffle: Collections.RatingsShuffle,
-  blitz: Collections.RatingsBlitz,
-};
-
 const ARCHIVE_PROJECTION = {
   _id: 0,
   // Each row's own region: on `world`, which region's cutoff it is judged by.
@@ -168,7 +159,7 @@ export class LeaderboardService {
     // so the regions' ranges merge in rating order rather than being sorted.
     const filter: Filter<RatingRow> = {
       seasonId: query.seasonId,
-      region: inRegions(seasons),
+      region: inRegions(seasons.map((season) => season.region)),
       // Hidden players' rows, in the query, so `total` and paging stay exact.
       ...(await this.hidden.pvpExclusion(seasons.map((season) => season.region))),
     };
@@ -212,7 +203,7 @@ export class LeaderboardService {
         : `${bracket}-${cls}-${spec}`;
     const filter: Filter<ArchiveEntry> = {
       seasonId,
-      region: inRegions(seasons),
+      region: inRegions(seasons.map((season) => season.region)),
       bracket: ladder,
       // A character's Blizzard id outlives the season, so the archive is matched by it too.
       ...(await this.hidden.pvpExclusion(seasons.map((season) => season.region))),
@@ -270,13 +261,6 @@ export class LeaderboardService {
 
     return response;
   }
-}
-
-/** One region as an equality; several as `$in`, which the board indexes merge in order. */
-function inRegions(seasons: readonly PvpSeason[]): Region | { $in: Region[] } {
-  return seasons.length === 1
-    ? seasons[0]!.region
-    : { $in: seasons.map((season) => season.region) };
 }
 
 /**

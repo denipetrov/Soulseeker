@@ -6,6 +6,8 @@ import { REGIONS, type Region } from '../../blizzard/blizzard.constants.js';
 import { BlizzardApiError } from '../../blizzard/http/blizzard-api.error.js';
 import { ProfileApi } from '../../blizzard/profile.api.js';
 import { accountCharacterSchema } from '../../blizzard/schemas/account-profile.schema.js';
+import { afterResponse } from '../../common/logging/after-response.js';
+import { RunKind } from '../../common/logging/run-kind.js';
 import { describeError } from '../../common/utils/errors.js';
 import { SingleFlight } from '../../common/utils/single-flight.js';
 import type { Env } from '../../config/env.schema.js';
@@ -169,7 +171,14 @@ export class AccountCharactersService {
 
     const result: StoredCharacters = { characters: characters.sort(byLevelThenName), fetchedAt };
     await this.accounts.setCharacters(account.battleNetId, result);
-    void this.link(account.battleNetId, result.characters);
+    afterResponse(
+      RunKind.Sync,
+      () => this.link(account.battleNetId, result.characters),
+      (error) =>
+        this.logger.warn(
+          `Characters of bnet:${account.battleNetId} not linked: ${describeError(error)}`,
+        ),
+    );
 
     return result;
   }

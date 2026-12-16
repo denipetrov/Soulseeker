@@ -12,6 +12,7 @@ import { HiddenList } from '../../hidden/hidden-list.service.js';
 import { CurrentSeasons } from '../../seasons/current-seasons.service.js';
 import type { PvpFavoritesBody } from './dto/pvp-favorites-body.dto.js';
 import type { PvpFavorite, PvpFavoritesResponse } from './pvp-favorites.types.js';
+import { isoOrNull } from '../../common/utils/time.js';
 
 const PROJECTION = {
   _id: 0,
@@ -41,9 +42,6 @@ const PROJECTION = {
 /** The stored character as a key: realm slug and name folded as the request's. */
 const keyOf = (doc: Pick<CharacterDocument, 'region' | 'realmSlug' | 'characterName'>) =>
   mplusCharacterKey(doc.region, doc.realmSlug.toLowerCase(), doc.characterName);
-
-const iso = (value: Date | string | null | undefined) =>
-  value ? new Date(value).toISOString() : null;
 
 /**
  * A list of favorite characters, each with what Rankwarden stores of it in
@@ -115,7 +113,7 @@ export class PvpFavoritesService {
       // Two characters of one name and realm in a season (one deleted, one
       // made after): the one Rankwarden wrote last.
       const earlier = found.get(key);
-      if (earlier && (earlier.updatedAt ?? '') >= (iso(doc.updatedAt) ?? '')) continue;
+      if (earlier && (earlier.updatedAt ?? '') >= (isoOrNull(doc.updatedAt) ?? '')) continue;
 
       found.set(key, favoriteOf(key, doc));
     }
@@ -138,6 +136,6 @@ function favoriteOf(key: string, doc: CharacterDocument): PvpFavorite {
     title: profile?.title ?? null,
     averageItemLevel: profile?.averageItemLevel ?? null,
     equippedItemLevel: profile?.equippedItemLevel ?? null,
-    updatedAt: iso(doc.updatedAt),
+    updatedAt: isoOrNull(doc.updatedAt),
   };
 }

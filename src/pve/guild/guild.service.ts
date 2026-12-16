@@ -1,15 +1,9 @@
-import {
-  BadGatewayException,
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { RunLogger } from '@denipetrov/spirit-link/logging';
 import type { RaidDifficulty } from '@denipetrov/spirit-link/constants';
 
-import { BudgetSpentException } from '../../common/quota/budget-spent.exception.js';
-import { budgetErrorOf } from '../../common/quota/request-budget.js';
+import { upstreamFailure } from '../../common/quota/budget-spent.exception.js';
 import { describeError } from '../../common/utils/errors.js';
 import { SingleFlight } from '../../common/utils/single-flight.js';
 import { startEarly } from '../../common/utils/start-early.js';
@@ -379,14 +373,9 @@ export class GuildService {
   }
 
   private unavailable(label: string, error: unknown): Error {
-    const spent = budgetErrorOf(error);
-    if (spent) {
-      this.logger.warn(`No answer for ${label}: ${spent.message}`);
-      return new BudgetSpentException('Raider.io', 'this guild');
-    }
-
-    this.logger.warn(`Raider.io lookup of ${label} failed: ${describeError(error)}`);
-    return new BadGatewayException('Raider.io could not be reached; retry later.');
+    const failure = upstreamFailure('Raider.io', 'this guild', error);
+    this.logger.warn(`No answer for ${label}: ${failure.reason}`);
+    return failure.exception;
   }
 
   /** A raid or boss the catalogue does not hold is a 400, not a Raider.io request. */

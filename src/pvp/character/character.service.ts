@@ -1,10 +1,10 @@
-import { BadGatewayException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { RunLogger, withRunId } from '@denipetrov/spirit-link/logging';
 
+import { afterResponse } from '../../common/logging/after-response.js';
 import { RunKind } from '../../common/logging/run-kind.js';
-import { BudgetSpentException } from '../../common/quota/budget-spent.exception.js';
-import { budgetErrorOf } from '../../common/quota/request-budget.js';
+import { upstreamFailure } from '../../common/quota/budget-spent.exception.js';
 import { describeError } from '../../common/utils/errors.js';
 import { AccountAlts, type PvpAlt } from '../../characters/account-alts.service.js';
 import { OtherModePresence } from '../../characters/other-mode.service.js';
@@ -273,7 +273,6 @@ export class PvpCharacterService {
     localized: LocalizedPart | null,
     error: unknown,
   ): PvpCharacterResponse {
-    const spent = budgetErrorOf(error);
     const id = `${ref.region}/${ref.realmSlug}/${ref.characterName}`;
 
     if (core && localized) {
@@ -281,13 +280,9 @@ export class PvpCharacterService {
       return responseOf(ref.region, core, localized, true);
     }
 
-    if (spent) {
-      this.logger.warn(`No page for ${id}: ${spent.message}`);
-      throw new BudgetSpentException('Blizzard', 'this character');
-    }
-
-    this.logger.warn(`Blizzard lookup of ${id} failed: ${describeError(error)}`);
-    throw new BadGatewayException('Blizzard could not be reached; retry later.');
+    const failure = upstreamFailure('Blizzard', 'this character', error);
+    this.logger.warn(`No page for ${id}: ${failure.reason}`);
+    throw failure.exception;
   }
 
   /**
@@ -296,12 +291,14 @@ export class PvpCharacterService {
    * sync client never throws.
    */
   private retryAfterResponse(sync: PendingSync): void {
-    setImmediate(() => {
-      void withRunId(RunKind.Sync, async () => {
+    afterResponse(
+      RunKind.Sync,
+      async () => {
         const outcome = await this.sync.pushPvpCharacter(sync.payload);
         this.logger.debug(`Sync ${sync.id} retried: ${outcome.status}`);
-      });
-    });
+      },
+      (error) => this.logger.warn(`Sync ${sync.id} not retried: ${describeError(error)}`),
+    );
   }
 }
 

@@ -1,11 +1,6 @@
-import {
-  BadGatewayException,
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { RunLogger, withRunId } from '@denipetrov/spirit-link/logging';
+import { RunLogger } from '@denipetrov/spirit-link/logging';
 
 import { DEFAULT_LOCALE, isRegion } from '../../blizzard/blizzard.constants.js';
 import { ProfileApi } from '../../blizzard/profile.api.js';
@@ -15,9 +10,9 @@ import {
 } from '../../characters/entities/mplus-character.entity.js';
 import { AccountAlts, type MplusAlt } from '../../characters/account-alts.service.js';
 import { OtherModePresence } from '../../characters/other-mode.service.js';
+import { afterResponse } from '../../common/logging/after-response.js';
 import { RunKind } from '../../common/logging/run-kind.js';
-import { BudgetSpentException } from '../../common/quota/budget-spent.exception.js';
-import { budgetErrorOf } from '../../common/quota/request-budget.js';
+import { upstreamFailure } from '../../common/quota/budget-spent.exception.js';
 import { describeError } from '../../common/utils/errors.js';
 import { startEarly } from '../../common/utils/start-early.js';
 import type { Env } from '../../config/env.schema.js';
@@ -389,7 +384,6 @@ export class PveCharacterService {
     extras: AnswerExtras,
     error: unknown,
   ): PveCharacterResponse {
-    const spent = budgetErrorOf(error);
     const id = `${query.region}/${query.realmSlug}/${query.characterName}`;
 
     if (names.every((name) => cached[name])) {
@@ -397,13 +391,9 @@ export class PveCharacterService {
       return responseOf(query.region, query.realmSlug, cached, extras, true);
     }
 
-    if (spent) {
-      this.logger.warn(`No page for ${id}: ${spent.message}`);
-      throw new BudgetSpentException('Raider.io', 'this character');
-    }
-
-    this.logger.warn(`Raider.io lookup of ${id} failed: ${describeError(error)}`);
-    throw new BadGatewayException('Raider.io could not be reached; retry later.');
+    const failure = upstreamFailure('Raider.io', 'this character', error);
+    this.logger.warn(`No page for ${id}: ${failure.reason}`);
+    throw failure.exception;
   }
 
   /**
@@ -413,24 +403,22 @@ export class PveCharacterService {
   private pushAfterResponse(query: PveCharacterQuery, payload: RaiderIoCharacterPayload): void {
     const label = `${query.region}/${query.realmSlug}/${query.characterName}`;
 
-    setImmediate(() => {
-      void withRunId(RunKind.Sync, async () => {
-        try {
-          // `:current:previous` lists the current season first.
-          const season = payload.mythic_plus_scores_by_season?.[0]?.season;
-          const dungeonIds = season ? (await this.catalogue.mplusSeason(season))?.dungeonIds : null;
-          if (!dungeonIds) return;
+    afterResponse(
+      RunKind.Sync,
+      async () => {
+        // `:current:previous` lists the current season first.
+        const season = payload.mythic_plus_scores_by_season?.[0]?.season;
+        const dungeonIds = season ? (await this.catalogue.mplusSeason(season))?.dungeonIds : null;
+        if (!dungeonIds) return;
 
-          const body = syncPayloadOf(query.region, query.realmSlug, payload, dungeonIds);
-          if (!body) return;
+        const body = syncPayloadOf(query.region, query.realmSlug, payload, dungeonIds);
+        if (!body) return;
 
-          const outcome = await this.sync.pushMplusCharacter(body);
-          this.logger.debug(`Sync ${label}: ${outcome.status}`);
-        } catch (error) {
-          this.logger.warn(`Sync ${label} not sent: ${describeError(error)}`);
-        }
-      });
-    });
+        const outcome = await this.sync.pushMplusCharacter(body);
+        this.logger.debug(`Sync ${label}: ${outcome.status}`);
+      },
+      (error) => this.logger.warn(`Sync ${label} not sent: ${describeError(error)}`),
+    );
   }
 }
 

@@ -5,24 +5,16 @@ import type { Filter } from 'mongodb';
 import type { Region } from '../../blizzard/blizzard.constants.js';
 import type { CharacterDocument, RatingRow } from '../../characters/entities/character.entity.js';
 import type { Env } from '../../config/env.schema.js';
-import { Collections, type ReadCollection } from '../../database/collections.js';
+import { Collections, RATING_COLLECTIONS } from '../../database/collections.js';
 import { MongoService } from '../../database/mongo.service.js';
 import { CacheService } from '../../redis/cache.service.js';
 import { allSpecs, classIdOf, classSlugs, specIdOf } from '../specs.js';
 import { PvpSeasonsService } from '../seasons/pvp-seasons.service.js';
 import { SPEC_FAMILIES, type PvpSeason } from '../seasons/pvp-season.types.js';
-import { regionsOf, type PvpBoard } from '../world.js';
+import { inRegions } from '../world.js';
 import type { HeroTalentsQuery } from './dto/hero-talents-query.dto.js';
 import { specStats, treeOf, type TreeProfile } from './hero-talents.stats.js';
 import type { HeroTalentsResponse } from './hero-talents.types.js';
-
-const RATING_COLLECTIONS: Record<HeroTalentsQuery['bracket'], ReadCollection> = {
-  '2v2': Collections.Ratings2v2,
-  '3v3': Collections.Ratings3v3,
-  rbg: Collections.RatingsRbg,
-  shuffle: Collections.RatingsShuffle,
-  blitz: Collections.RatingsBlitz,
-};
 
 type Row = Pick<RatingRow, 'region' | 'characterId' | 'rating'>;
 
@@ -68,7 +60,7 @@ export class HeroTalentsService {
   }
 
   async heroTalents(query: HeroTalentsQuery): Promise<HeroTalentsResponse> {
-    const seasons = await this.currentSeasons(query.region);
+    const seasons = await this.seasons.boardSeasons(query.region);
     if (seasons.length === 0) {
       throw new NotFoundException({
         message: `No current PvP season recorded for ${query.region}`,
@@ -82,16 +74,6 @@ export class HeroTalentsService {
     );
 
     return response!;
-  }
-
-  /** On `world`, the regions on the newest season, as the tier list reads them. */
-  private async currentSeasons(board: PvpBoard): Promise<PvpSeason[]> {
-    const found = (await this.seasons.currentSeasonsOf(regionsOf(board))).filter(
-      (season): season is PvpSeason => season !== null,
-    );
-    const newest = Math.max(...found.map((season) => season.seasonId));
-
-    return found.filter((season) => season.seasonId === newest);
   }
 
   private async compute(
@@ -109,7 +91,7 @@ export class HeroTalentsService {
       pairs.map(({ cls, spec }) => {
         const filter: Filter<RatingRow> = {
           seasonId,
-          region: regions.length === 1 ? regions[0]! : { $in: regions },
+          region: inRegions(regions),
           class: cls,
           spec,
         };

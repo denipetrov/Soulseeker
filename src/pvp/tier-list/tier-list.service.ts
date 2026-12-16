@@ -4,12 +4,12 @@ import type { Filter } from 'mongodb';
 
 import type { RatingRow } from '../../characters/entities/character.entity.js';
 import type { Env } from '../../config/env.schema.js';
-import { Collections, type ReadCollection } from '../../database/collections.js';
+import { RATING_COLLECTIONS } from '../../database/collections.js';
 import { MongoService } from '../../database/mongo.service.js';
 import { CacheService } from '../../redis/cache.service.js';
 import { PvpSeasonsService } from '../seasons/pvp-seasons.service.js';
 import type { PvpSeason } from '../seasons/pvp-season.types.js';
-import { regionsOf, type PvpBoard } from '../world.js';
+import { inRegions } from '../world.js';
 import { allSpecs, specOf } from '../specs.js';
 import type { TierListQuery } from './dto/tier-list-query.dto.js';
 import { PVP_ROLE_MODIFIERS } from './tier-list.modifiers.js';
@@ -21,14 +21,6 @@ import {
   type SpecRef,
 } from './tier-list.scoring.js';
 import type { TierListResponse } from './tier-list.types.js';
-
-const RATING_COLLECTIONS: Record<TierListQuery['bracket'], ReadCollection> = {
-  '2v2': Collections.Ratings2v2,
-  '3v3': Collections.Ratings3v3,
-  rbg: Collections.RatingsRbg,
-  shuffle: Collections.RatingsShuffle,
-  blitz: Collections.RatingsBlitz,
-};
 
 /**
  * How good each spec is on one ladder of the current season, as S to D tiers
@@ -67,7 +59,7 @@ export class TierListService {
   }
 
   async tierList(query: TierListQuery): Promise<TierListResponse> {
-    const seasons = await this.currentSeasons(query.region);
+    const seasons = await this.seasons.boardSeasons(query.region);
     const season = seasons[0];
     if (!season) {
       throw new NotFoundException({
@@ -94,19 +86,6 @@ export class TierListService {
     return list;
   }
 
-  /**
-   * The current season of each region the list covers. On `world`, the regions
-   * on the newest season: at a rollover the others' ladders are another season.
-   */
-  private async currentSeasons(board: PvpBoard): Promise<PvpSeason[]> {
-    const found = (await this.seasons.currentSeasonsOf(regionsOf(board))).filter(
-      (season): season is PvpSeason => season !== null,
-    );
-    const newest = Math.max(...found.map((season) => season.seasonId));
-
-    return found.filter((season) => season.seasonId === newest);
-  }
-
   private async compute(
     query: TierListQuery,
     seasons: PvpSeason[],
@@ -117,7 +96,7 @@ export class TierListService {
     // merges their ranges in rating order for the top rows.
     const scope: Filter<RatingRow> = {
       seasonId: season.seasonId,
-      region: seasons.length === 1 ? season.region : { $in: seasons.map((entry) => entry.region) },
+      region: inRegions(seasons.map((entry) => entry.region)),
     };
 
     const [top, grouped] = await Promise.all([

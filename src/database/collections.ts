@@ -51,6 +51,15 @@ export const Collections = {
 
 export type ReadCollection = (typeof Collections)[keyof typeof Collections];
 
+/** Each PvP ladder family's live ratings, one row per character (per spec on Shuffle and Blitz). */
+export const RATING_COLLECTIONS = {
+  '2v2': Collections.Ratings2v2,
+  '3v3': Collections.Ratings3v3,
+  rbg: Collections.RatingsRbg,
+  shuffle: Collections.RatingsShuffle,
+  blitz: Collections.RatingsBlitz,
+} as const satisfies Record<string, ReadCollection>;
+
 /**
  * Rankwarden index names Soulseeker relies on by name, for `hint`. Part of the
  * same contract as the collection names: renaming one on Rankwarden's side

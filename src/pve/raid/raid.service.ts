@@ -13,9 +13,7 @@ import { GuildRefs, type GuildRef } from '../shared/guild-refs.service.js';
 import type { RaidQuery } from './dto/raid-query.dto.js';
 import type { RaidRanking, RaidResponse } from './raid.types.js';
 import { startEarly } from '../../common/utils/start-early.js';
-
-const iso = (date: Date | null | undefined): string | null =>
-  date ? new Date(date).toISOString() : null;
+import { isoOrNull } from '../../common/utils/time.js';
 
 /**
  * One raid's board: the top hundred guilds of a region (or `world`) at one
@@ -98,7 +96,7 @@ export class RaidService {
       region,
       difficulty,
       raid: { slug: raid.slug, name: raid.name, icon: raid.icon, encounters: raid.encounters },
-      updatedAt: iso(doc?.guildsUpdatedAt?.[region]?.[difficulty]),
+      updatedAt: isoOrNull(doc?.guildsUpdatedAt?.[region]?.[difficulty]),
       guilds: board.map((row) => ranking(row, guildOf(row.guildId))),
     };
   }
@@ -122,15 +120,15 @@ export function encountersOf(
       encounterId: pull.encounterId ?? null,
       slug: pull.slug,
       numPulls: pull.numPulls ?? null,
-      pullStartedAt: iso(pull.pullStartedAt),
+      pullStartedAt: isoOrNull(pull.pullStartedAt),
       bestPercent: pull.bestPercent ?? null,
       isDefeated: pull.isDefeated,
     })),
     encountersDefeated: (row.encountersDefeated ?? []).map((kill) => ({
       encounterId: kill.encounterId ?? null,
       slug: kill.slug,
-      firstDefeated: iso(kill.firstDefeated),
-      lastDefeated: iso(kill.lastDefeated),
+      firstDefeated: isoOrNull(kill.firstDefeated),
+      lastDefeated: isoOrNull(kill.lastDefeated),
     })),
   };
 }

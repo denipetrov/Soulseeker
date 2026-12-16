@@ -18,6 +18,7 @@ import {
   mplusCharacterSyncSchema,
   type MplusCharacterSyncInput,
 } from './dto/mplus-character-sync.dto.js';
+import { sleep } from '../common/utils/time.js';
 
 /**
  * What became of one push, as Rankwarden's sync endpoints define it:
@@ -32,8 +33,6 @@ import {
 export type SyncOutcome =
   | { status: 'written'; result: unknown }
   | { status: 'invalid' | 'not-tracked' | 'busy' | 'failed'; reason: string };
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Health is observed per endpoint, since PvP and M+ have different owners. */
 const Endpoint = {

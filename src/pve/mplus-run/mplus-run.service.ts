@@ -1,9 +1,7 @@
-import { BadGatewayException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
-import { BudgetSpentException } from '../../common/quota/budget-spent.exception.js';
-import { budgetErrorOf } from '../../common/quota/request-budget.js';
-import { describeError } from '../../common/utils/errors.js';
+import { upstreamFailure } from '../../common/quota/budget-spent.exception.js';
 import type { Env } from '../../config/env.schema.js';
 import { Collections } from '../../database/collections.js';
 import { MongoService } from '../../database/mongo.service.js';
@@ -100,13 +98,9 @@ export class MplusRunService {
     try {
       payload = await this.runs.getRunDetails(season, keystoneRunId);
     } catch (error) {
-      const spent = budgetErrorOf(error);
-      if (spent) {
-        this.logger.warn(`Run ${season}/${keystoneRunId} not fetched: ${spent.message}`);
-        throw new BudgetSpentException('Raider.io', 'this run');
-      }
-      this.logger.warn(`Run ${season}/${keystoneRunId} not fetched: ${describeError(error)}`);
-      throw new BadGatewayException('Raider.io could not be reached; retry later.');
+      const failure = upstreamFailure('Raider.io', 'this run', error);
+      this.logger.warn(`Run ${season}/${keystoneRunId} not fetched: ${failure.reason}`);
+      throw failure.exception;
     }
 
     if (!payload) return null;

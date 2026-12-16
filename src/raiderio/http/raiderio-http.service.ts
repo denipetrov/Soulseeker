@@ -1,23 +1,15 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import got, { HTTPError, RequestError, type Got } from 'got';
+import got, { HTTPError, type Got } from 'got';
 import { DependencyHealth } from '@denipetrov/spirit-link/health';
 import { RunLogger } from '@denipetrov/spirit-link/logging';
 
 import { UpstreamProvider } from '../../common/health/upstream-provider.js';
+import { attemptsLabel, attemptsSpent, isEmptyBody } from '../../common/http/upstream-response.js';
 import { RaiderIoBudget } from '../../common/quota/budgets.js';
 import { budgetErrorOf } from '../../common/quota/request-budget.js';
 import type { Env } from '../../config/env.schema.js';
 import { RaiderIoApiError, RaiderIoEmptyResponseError } from './raiderio-api.error.js';
-
-function isEmptyBody(payload: unknown): boolean {
-  return payload === '' || payload === null || payload === undefined;
-}
-
-/** Requests actually spent on a failure — got counts retries from zero. */
-function attemptsSpent(error: unknown): number {
-  return error instanceof RequestError ? (error.request?.retryCount ?? 0) + 1 : 1;
-}
 
 export interface RaiderIoGetOptions {
   /** Query parameters. The access key is added by the client, never here. */
@@ -129,8 +121,8 @@ export class RaiderIoHttpService {
         throw new RaiderIoApiError(
           status,
           url,
-          `Raider.io API ${status} for ${url} after ${attempts} ` +
-            `${attempts === 1 ? 'attempt' : 'attempts'}: ${this.safe(error.message)}`,
+          `Raider.io API ${status} for ${url} after ` +
+            `${attemptsLabel(attempts)}: ${this.safe(error.message)}`,
           { cause: error, attempts },
         );
       }
@@ -139,9 +131,7 @@ export class RaiderIoHttpService {
       this.health.recordFailure(UpstreamProvider.RaiderIo, region, `${reason} for ${url}`);
 
       if (error instanceof Error) {
-        error.message =
-          `${this.safe(error.message)} ` +
-          `(${attempts} ${attempts === 1 ? 'attempt' : 'attempts'} for ${url})`;
+        error.message = `${this.safe(error.message)} ` + `(${attemptsLabel(attempts)} for ${url})`;
       }
 
       throw error;

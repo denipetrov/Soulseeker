@@ -13,6 +13,7 @@ import {
   type DungeonRun,
   type MplusCharacterDocument,
 } from './entities/mplus-character.entity.js';
+import { isoOrNull } from '../common/utils/time.js';
 
 /**
  * More characters than any account has in the current seasons: a cap on a
@@ -122,9 +123,6 @@ type MplusAltDoc = Pick<
 >;
 
 const lower = (value: string | null | undefined) => (value ? value.toLowerCase() : null);
-const iso = (value: Date | string | null | undefined) =>
-  value ? new Date(value).toISOString() : null;
-
 /** `shuffle-mage-fire` → family `shuffle`, class `mage`, spec `fire`. */
 export function ladderOf(bracket: string): Pick<PvpAltBracket, 'family' | 'class' | 'spec'> {
   const [family, cls, spec] = bracket.split('-');
@@ -156,7 +154,7 @@ export function pvpAltOf(doc: PvpAltDoc, current: boolean): PvpAlt {
         played: standing.played ?? 0,
         won: standing.won ?? 0,
         lost: standing.lost ?? 0,
-        fetchedAt: iso(standing.fetchedAt),
+        fetchedAt: isoOrNull(standing.fetchedAt),
       };
     })
     .sort(
@@ -184,7 +182,7 @@ export function pvpAltOf(doc: PvpAltDoc, current: boolean): PvpAlt {
     heroTalentId: profile?.heroTalentTree?.id ?? null,
     race: profile?.race?.name ?? null,
     raceId: profile?.race?.id ?? null,
-    lastLoginAt: iso(profile?.lastLoginAt),
+    lastLoginAt: isoOrNull(profile?.lastLoginAt),
     brackets,
   };
 }

@@ -1,29 +1,17 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import got, { HTTPError, RequestError, type Got } from 'got';
+import got, { HTTPError, type Got } from 'got';
 import { DependencyHealth } from '@denipetrov/spirit-link/health';
 import { RunLogger } from '@denipetrov/spirit-link/logging';
 
 import { UpstreamProvider } from '../../common/health/upstream-provider.js';
+import { attemptsLabel, attemptsSpent, isEmptyBody } from '../../common/http/upstream-response.js';
 import { BlizzardBudget } from '../../common/quota/budgets.js';
 import { budgetErrorOf } from '../../common/quota/request-budget.js';
 import type { Env } from '../../config/env.schema.js';
 import { apiHost, namespaceFor, type NamespaceKind, type Region } from '../blizzard.constants.js';
 import { BLIZZARD_TOKEN_PROVIDER, type BlizzardTokenProvider } from '../auth/token-provider.js';
 import { BlizzardApiError, BlizzardEmptyResponseError } from './blizzard-api.error.js';
-
-/**
- * Whether a parsed body carries nothing at all. `got` resolves an empty body
- * to `''` rather than raising, and a gateway shedding load answers exactly so.
- */
-function isEmptyBody(payload: unknown): boolean {
-  return payload === '' || payload === null || payload === undefined;
-}
-
-/** Requests actually spent on a failure — got counts retries from zero. */
-function attemptsSpent(error: unknown): number {
-  return error instanceof RequestError ? (error.request?.retryCount ?? 0) + 1 : 1;
-}
 
 export interface BlizzardGetOptions {
   /** Extra query parameters merged after namespace/locale. */
@@ -156,8 +144,8 @@ export class BlizzardHttpService {
         throw new BlizzardApiError(
           status,
           url,
-          `Blizzard API ${status} for ${url} after ${attempts} ` +
-            `${attempts === 1 ? 'attempt' : 'attempts'}: ${error.message}`,
+          `Blizzard API ${status} for ${url} after ` +
+            `${attemptsLabel(attempts)}: ${error.message}`,
           { cause: error, attempts },
         );
       }
@@ -166,7 +154,7 @@ export class BlizzardHttpService {
       this.health.recordFailure(UpstreamProvider.Blizzard, region, `${reason} for ${url}`);
 
       if (error instanceof Error) {
-        error.message = `${error.message} (${attempts} ${attempts === 1 ? 'attempt' : 'attempts'} for ${url})`;
+        error.message = `${error.message} (${attemptsLabel(attempts)} for ${url})`;
       }
 
       throw error;

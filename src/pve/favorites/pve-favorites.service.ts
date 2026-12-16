@@ -21,6 +21,7 @@ import type {
   MplusFavorite,
   PveFavoritesResponse,
 } from './pve-favorites.types.js';
+import { isoOrNull } from '../../common/utils/time.js';
 
 const CHARACTER_PROJECTION = {
   _id: 0,
@@ -46,9 +47,6 @@ const GUILD_PROJECTION = { _id: 0, id: 1, name: 1, region: 1, realm: 1, faction:
 
 /** One guild board's rows for the asked guilds: `boards.<world|region>.<difficulty>`. */
 type Boards = Partial<Record<string, Partial<Record<string, RaidRankedGuild[]>>>>;
-
-const iso = (value: Date | string | null | undefined) =>
-  value ? new Date(value).toISOString() : null;
 
 /**
  * Favorite characters and guilds, from Rankwarden.
@@ -134,7 +132,7 @@ export class PveFavoritesService {
         ...alt,
         accountId: doc.accountId ?? null,
         rioCharacterId: doc.rioCharacterId ?? null,
-        updatedAt: iso(doc.updatedAt),
+        updatedAt: isoOrNull(doc.updatedAt),
       });
     }
 

@@ -12,6 +12,10 @@ export type PvpBoard = (typeof PVP_BOARDS)[number];
 /** The regions a board covers: every region on `world`, otherwise the one. */
 export const regionsOf = (board: PvpBoard): Region[] => (board === WORLD ? [...REGIONS] : [board]);
 
+/** A `region` condition: one region as an equality, several as `$in`, which the indexes merge in order. */
+export const inRegions = (regions: readonly Region[]): Region | { $in: Region[] } =>
+  regions.length === 1 ? regions[0]! : { $in: [...regions] };
+
 /** The `region` query parameter of the PvP endpoints: a region, or `world`. */
 export const pvpBoardSchema = z
   .string()

@@ -19,6 +19,7 @@ import {
   type SpecCutoff,
   type SpecFamily,
 } from './pvp-season.types.js';
+import { isoOrNull } from '../../common/utils/time.js';
 
 /** A ladder name split into what the cache is keyed by. */
 export type BracketKey =
@@ -93,9 +94,6 @@ type SeasonSource = Pick<
   'region' | 'seasonId' | 'name' | 'startsAt' | 'endsAt' | 'rewards' | 'rewardsFetchedAt'
 >;
 
-const iso = (value: Date | null | undefined): string | null =>
-  value ? new Date(value).toISOString() : null;
-
 /** One season document, archived or live, in the shape the cache holds. */
 export function seasonFrom(
   source: SeasonSource,
@@ -130,11 +128,11 @@ export function seasonFrom(
     region: source.region,
     seasonId: source.seasonId,
     name: source.name ?? null,
-    startsAt: iso(source.startsAt),
-    endsAt: iso(source.endsAt),
+    startsAt: isoOrNull(source.startsAt),
+    endsAt: isoOrNull(source.endsAt),
     current: flags.current,
     final: flags.final,
-    rewardsFetchedAt: iso(source.rewardsFetchedAt),
+    rewardsFetchedAt: isoOrNull(source.rewardsFetchedAt),
     cutoffs,
     specCutoffs,
   };

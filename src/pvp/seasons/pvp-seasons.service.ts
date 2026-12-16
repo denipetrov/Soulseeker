@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { RunLogger } from '@denipetrov/spirit-link/logging';
 
@@ -8,6 +8,7 @@ import { Collections } from '../../database/collections.js';
 import { MongoService } from '../../database/mongo.service.js';
 import { CacheService } from '../../redis/cache.service.js';
 import { CurrentSeasons } from '../../seasons/current-seasons.service.js';
+import { regionsOf, type PvpBoard } from '../world.js';
 import type { ArchiveSeasonDocument, SeasonStateDocument } from '../entities/season.entity.js';
 import {
   buildSeasons,
@@ -126,6 +127,25 @@ export class PvpSeasonsService {
     const [season] = await this.currentSeasonsOf([region]);
 
     return season ?? null;
+  }
+
+  /**
+   * The live season of each region a board covers (cutoffs, tier list, hero
+   * talents). On `world`, only the regions on the newest season: at a rollover
+   * the others' ladders and cutoffs belong to another season. A 404 when no
+   * region has one.
+   */
+  async boardSeasons(board: PvpBoard): Promise<PvpSeason[]> {
+    const found = (await this.currentSeasonsOf(regionsOf(board))).filter(
+      (season): season is PvpSeason => season !== null,
+    );
+    if (found.length === 0) {
+      throw new NotFoundException({ message: `No current PvP season recorded for ${board}` });
+    }
+
+    const newest = Math.max(...found.map((season) => season.seasonId));
+
+    return found.filter((season) => season.seasonId === newest);
   }
 
   /**
