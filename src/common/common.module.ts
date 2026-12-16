@@ -5,6 +5,7 @@ import { DependencyHealthModule } from '@denipetrov/spirit-link/health';
 
 import type { Env } from '../config/env.schema.js';
 import { healthSecrets } from './health/upstream-provider.js';
+import { AfterResponseDrain } from './logging/after-response.drain.js';
 import { BudgetSpentFilter } from './quota/budget-spent.filter.js';
 import { BlizzardBudget, RaiderIoBudget } from './quota/budgets.js';
 
@@ -19,7 +20,12 @@ import { BlizzardBudget, RaiderIoBudget } from './quota/budgets.js';
       useFactory: (config: ConfigService<Env, true>) => ({ secrets: healthSecrets(config) }),
     }),
   ],
-  providers: [BlizzardBudget, RaiderIoBudget, { provide: APP_FILTER, useClass: BudgetSpentFilter }],
+  providers: [
+    BlizzardBudget,
+    RaiderIoBudget,
+    AfterResponseDrain,
+    { provide: APP_FILTER, useClass: BudgetSpentFilter },
+  ],
   exports: [BlizzardBudget, RaiderIoBudget],
 })
 export class CommonModule {}

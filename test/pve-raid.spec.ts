@@ -1,6 +1,7 @@
 import type { Db } from 'mongodb';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { BossIcons, bossIconKey } from '../src/seasons/boss-icons.store.js';
 import {
   anonymousTokens,
   bootTestApp,
@@ -138,6 +139,20 @@ describe('GET /pve/raid', () => {
       [2, 20],
       [3, 404],
     ]);
+  });
+
+  it('shows boss icons stored after the board was cached at once', async () => {
+    const before = await raid('raidSlug=the-venomous-abyss&region=eu');
+    expect(before.body.raid.encounters[0].iconUrl).toBeNull();
+
+    const url = 'https://render.worldofwarcraft.com/us/icons/56/1.jpg';
+    await app.app
+      .get(BossIcons)
+      .save({ [bossIconKey('the-venomous-abyss', 'nekzali-the-soulcoiler')]: url });
+
+    const after = await raid('raidSlug=the-venomous-abyss&region=eu');
+    expect(after.body.raid.encounters[0].iconUrl).toBe(url);
+    expect(after.body.guilds).toEqual(before.body.guilds);
   });
 
   it('keeps every field stored, with the guild in place of its id', async () => {

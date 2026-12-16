@@ -22,9 +22,13 @@ import {
   type SpecTable,
 } from '../pvp/specs.js';
 import { CacheService } from '../redis/cache.service.js';
+import { DailyPass } from '../redis/daily-pass.js';
 import { RedisService } from '../redis/redis.service.js';
 
 /** Blizzard's table in Redis, under the cache prefix: one value for every replica. */
+/** The specs pass covers one thing, Blizzard's lists: done is done for the day. */
+const SPECS_PASS_FINGERPRINT = 'lists';
+
 export const SPECS_CACHE_KEY = 'game:specs';
 /** Races Blizzard lists that `src/characters/races.ts` lacks, by English name. */
 export const RACES_CACHE_KEY = 'game:races';
@@ -62,9 +66,11 @@ export interface SpecsPass {
  * character pages, without a deploy.
  *
  * - Each replica, at start-up and every `SPECS_RETRY_SECONDS` (an hour), takes
- *   the table stored in Redis (`ss:cache:game:specs`), then runs a pass if it
- *   gets the day's claim (`ss:job:specs`, `SPECS_REFRESH_SECONDS`). A pass
- *   that fails gives the claim up, so another look within the hour retries.
+ *   the table stored in Redis (`ss:cache:game:specs`), then runs a pass unless
+ *   one finished within `SPECS_REFRESH_SECONDS` (`ss:job:specs:done`). One
+ *   replica runs it, holding `ss:job:specs:lock` (10 minutes, so a killed pod
+ *   does not block the day). A pass that fails stamps nothing, so another look
+ *   within the hour retries.
  * - A pass reads Blizzard's class and spec indexes (2 requests). A spec of
  *   spirit-link's list is taken from it; only a spec it does not have costs a
  *   request for its class and role. On 16 December 2026 that is three, Witch,
@@ -83,6 +89,7 @@ export interface SpecsPass {
  */
 @Injectable()
 export class SpecsJob implements OnApplicationBootstrap, OnApplicationShutdown {
+  private readonly daily: DailyPass;
   private readonly logger = new RunLogger(SpecsJob.name);
   private readonly enabled: boolean;
   private readonly refreshSeconds: number;
@@ -92,12 +99,13 @@ export class SpecsJob implements OnApplicationBootstrap, OnApplicationShutdown {
   constructor(
     private readonly gameData: GameDataApi,
     private readonly cache: CacheService,
-    private readonly redis: RedisService,
+    redis: RedisService,
     config: ConfigService<Env, true>,
   ) {
     this.enabled = config.get('SPECS_ENABLED', { infer: true });
     this.refreshSeconds = config.get('SPECS_REFRESH_SECONDS', { infer: true });
     this.checkMs = config.get('SPECS_RETRY_SECONDS', { infer: true }) * 1000;
+    this.daily = new DailyPass(redis, 'specs', this.logger);
   }
 
   onApplicationBootstrap(): void {
@@ -113,13 +121,16 @@ export class SpecsJob implements OnApplicationBootstrap, OnApplicationShutdown {
   /** Takes the stored table, then runs a pass if this replica gets the day's claim. */
   async check(): Promise<SpecsPass | null> {
     await this.loadStored();
-    if (!(await this.claim())) return null;
+    const token = await this.daily.begin(SPECS_PASS_FINGERPRINT);
+    if (!token) return null;
 
+    let complete = false;
     try {
-      return await this.pass();
-    } catch (error) {
-      await this.release();
-      throw error;
+      const pass = await this.pass();
+      complete = true;
+      return pass;
+    } finally {
+      await this.daily.end(token, complete, SPECS_PASS_FINGERPRINT, this.refreshSeconds);
     }
   }
 
@@ -282,27 +293,5 @@ export class SpecsJob implements OnApplicationBootstrap, OnApplicationShutdown {
     }, delayMs);
     // Never what keeps the process alive.
     this.timer.unref();
-  }
-
-  /** The day's pass, for one replica; false when another holds it, or without Redis. */
-  private async claim(): Promise<boolean> {
-    try {
-      const claimed = await this.redis.client.set(this.redis.key('job', 'specs'), '1', {
-        condition: 'NX',
-        expiration: { type: 'EX', value: this.refreshSeconds },
-      });
-      return claimed === 'OK';
-    } catch (error) {
-      this.logger.warn(`Specs pass not claimed: ${describeError(error)}`);
-      return false;
-    }
-  }
-
-  private async release(): Promise<void> {
-    try {
-      await this.redis.client.del(this.redis.key('job', 'specs'));
-    } catch (error) {
-      this.logger.warn(`Specs claim not released: ${describeError(error)}`);
-    }
   }
 }

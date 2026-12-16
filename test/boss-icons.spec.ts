@@ -5,6 +5,7 @@ import { BossIconsJob } from '../src/pve/boss-icons/boss-icons.job.js';
 import { BOSS_ICONS_CACHE_KEY } from '../src/seasons/boss-icons.store.js';
 import { RAIDS_CACHE_KEY } from '../src/seasons/pve-catalogue.service.js';
 import { CacheService } from '../src/redis/cache.service.js';
+import { RedisService } from '../src/redis/redis.service.js';
 import {
   anonymousTokens,
   bootTestApp,
@@ -193,6 +194,28 @@ describe('BossIconsJob', () => {
 
     expect(await job.runIfDue()).toMatchObject({ found: 4, complete: true });
     expect(await job.runIfDue()).toBeNull();
+  });
+
+  it('runs again at once when the catalogue’s bosses change, not only the next day', async () => {
+    const job = app.app.get(BossIconsJob);
+    await job.runIfDue();
+    // The stamp of a pass over other bosses: a raid was added since.
+    const redis = app.app.get(RedisService);
+    await redis.client.set(redis.key('job', 'boss-icons', 'done'), 'other-bosses');
+
+    expect(await job.runIfDue()).toMatchObject({ complete: true });
+    expect(await job.runIfDue()).toBeNull();
+  });
+
+  it('waits for a pass running elsewhere, and runs once its lock is gone (a killed pod’s expires)', async () => {
+    const job = app.app.get(BossIconsJob);
+    const redis = app.app.get(RedisService);
+    const lock = redis.key('job', 'boss-icons', 'lock');
+    await redis.client.set(lock, 'killed-replica', { expiration: { type: 'EX', value: 600 } });
+
+    expect(await job.runIfDue()).toBeNull();
+    await redis.client.del(lock);
+    expect(await job.runIfDue()).toMatchObject({ complete: true });
   });
 
   it('keeps what a failed pass found, and gives the claim up for a retry', async () => {

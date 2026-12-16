@@ -54,7 +54,12 @@ resources:
 # out-of-memory error instead of a silent kill.
 nodeOptions: --max-old-space-size=256
 
+# The preStop sleep plus the app's 15 s background drain must fit inside it.
 terminationGracePeriodSeconds: 30
+
+# Seconds a stopping pod keeps serving before SIGTERM, while it leaves the
+# load balancer. 0 turns the preStop hook off.
+preStopSleepSeconds: 5
 
 # Public entry through the Gateway API. The Gateway itself belongs to the
 # cluster, not to this chart.

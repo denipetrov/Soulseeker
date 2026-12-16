@@ -67,12 +67,15 @@ export class RaidService {
       () => this.load(raid, query),
       this.cacheTtlSeconds,
     );
+    // The raid header from the catalogue as it is now, so boss icons stored
+    // after the board was cached show at once rather than at its expiry.
+    const served = { ...response!, raid: raidHeader(raid) };
     const hidden = await hiddenRead;
-    if (hidden.guilds.size === 0) return response!;
+    if (hidden.guilds.size === 0) return served;
 
     return {
-      ...response!,
-      guilds: response!.guilds.filter((entry) => !hidden.isGuildHidden(entry.guild.id)),
+      ...served,
+      guilds: served.guilds.filter((entry) => !hidden.isGuildHidden(entry.guild.id)),
     };
   }
 
@@ -95,7 +98,7 @@ export class RaidService {
     return {
       region,
       difficulty,
-      raid: { slug: raid.slug, name: raid.name, icon: raid.icon, encounters: raid.encounters },
+      raid: raidHeader(raid),
       updatedAt: isoOrNull(doc?.guildsUpdatedAt?.[region]?.[difficulty]),
       guilds: board.map((row) => ranking(row, guildOf(row.guildId))),
     };
@@ -112,6 +115,10 @@ function ranking(row: RaidRankedGuild, guild: GuildRef): RaidRanking {
 }
 
 /** A board row's pulls and kills, dates as ISO strings. */
+function raidHeader(raid: CatalogueRaid): RaidResponse['raid'] {
+  return { slug: raid.slug, name: raid.name, icon: raid.icon, encounters: raid.encounters };
+}
+
 export function encountersOf(
   row: Pick<RaidRankedGuild, 'encountersPulled' | 'encountersDefeated'>,
 ): Pick<RaidRanking, 'encountersPulled' | 'encountersDefeated'> {

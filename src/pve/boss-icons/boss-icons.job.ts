@@ -6,6 +6,8 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { RunLogger } from '@denipetrov/spirit-link/logging';
 
+import { createHash } from 'node:crypto';
+
 import { GameDataApi } from '../../blizzard/game-data.api.js';
 import { describeError } from '../../common/utils/errors.js';
 import type { Env } from '../../config/env.schema.js';
@@ -16,6 +18,8 @@ import {
   type RaidEncounter,
 } from '../../seasons/pve-catalogue.service.js';
 import { originalNameOf, rereleasePrefixes } from '../../seasons/rereleases.js';
+import { DailyPass } from '../../redis/daily-pass.js';
+import { RedisService } from '../../redis/redis.service.js';
 import {
   candidatesFor,
   chooseAchievement,
@@ -45,12 +49,14 @@ export interface BossIconsPass {
  * deploy. One pass a day across every replica:
  *
  * - each replica looks at start-up, then every `BOSS_ICONS_RETRY_SECONDS` (an
- *   hour), whether a pass is due: it claims one in Redis for
- *   `BOSS_ICONS_REFRESH_SECONDS` (a day), and only the replica that gets the
- *   claim runs it;
- * - a pass that could not finish (Blizzard failed, the budget ran out) gives
- *   the claim up, keeping what it found, so the next look, within the hour,
- *   on any replica, runs it again.
+ *   hour), whether a pass is due: none finished within
+ *   `BOSS_ICONS_REFRESH_SECONDS` (a day) over the catalogue's present bosses
+ *   (`ss:job:boss-icons:done` holds their fingerprint, so a new raid is due at
+ *   once). One replica runs it, holding `ss:job:boss-icons:lock` (10 minutes,
+ *   so a killed pod does not block the day);
+ * - a pass that could not finish (Blizzard failed, the budget ran out) stamps
+ *   nothing, keeping what it found, so the next look, within the hour, on any
+ *   replica, runs it again.
  *
  * A pass reads the catalogue's raids and the stored icons, and looks up only
  * the bosses still without one:
@@ -75,13 +81,16 @@ export class BossIconsJob implements OnApplicationBootstrap, OnApplicationShutdo
   private readonly checkMs: number;
   private timer: NodeJS.Timeout | null = null;
   private running: Promise<BossIconsPass> | null = null;
+  private readonly daily: DailyPass;
 
   constructor(
     private readonly gameData: GameDataApi,
     private readonly catalogue: PveCatalogue,
     private readonly icons: BossIcons,
+    redis: RedisService,
     config: ConfigService<Env, true>,
   ) {
+    this.daily = new DailyPass(redis, 'boss-icons', this.logger);
     this.enabled = config.get('BOSS_ICONS_ENABLED', { infer: true });
     this.refreshSeconds = config.get('BOSS_ICONS_REFRESH_SECONDS', { infer: true });
     this.checkMs = config.get('BOSS_ICONS_RETRY_SECONDS', { infer: true }) * 1000;
@@ -98,15 +107,30 @@ export class BossIconsJob implements OnApplicationBootstrap, OnApplicationShutdo
   }
 
   /**
-   * A pass if one is due: when this replica gets the day's claim. Null when
-   * another replica holds it.
+   * A pass if one is due: none finished today over the catalogue's present
+   * bosses (a raid added since makes one due at once), and no other replica
+   * is running one. Null otherwise.
    */
   async runIfDue(): Promise<BossIconsPass | null> {
-    if (!(await this.icons.claimPass(this.refreshSeconds))) return null;
+    let fingerprint: string;
+    try {
+      fingerprint = bossesFingerprint(await this.catalogue.raids());
+    } catch (error) {
+      this.logger.warn(`Boss icons pass not checked: no catalogue (${describeError(error)})`);
+      return null;
+    }
 
-    const pass = await this.run();
-    if (!pass.complete) await this.icons.releasePass();
-    return pass;
+    const token = await this.daily.begin(fingerprint);
+    if (!token) return null;
+
+    let complete = false;
+    try {
+      const pass = await this.run();
+      complete = pass.complete;
+      return pass;
+    } finally {
+      await this.daily.end(token, complete, fingerprint, this.refreshSeconds);
+    }
   }
 
   /** One pass now, claim or not; a pass already running on this replica is shared. */
@@ -263,4 +287,13 @@ function once<T>(cache: Map<number, Promise<T>>, key: number, load: () => Promis
     cache.set(key, pending);
   }
   return pending;
+}
+
+/** Which bosses the catalogue holds: a pass over other bosses is not today's. */
+function bossesFingerprint(raids: readonly CatalogueRaid[]): string {
+  const keys = raids.flatMap((raid) =>
+    raid.encounters.map((boss) => bossIconKey(raid.slug, boss.slug)),
+  );
+
+  return createHash('sha256').update(keys.sort().join('\n')).digest('base64url').slice(0, 22);
 }

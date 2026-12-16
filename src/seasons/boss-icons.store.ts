@@ -1,9 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { RunLogger } from '@denipetrov/spirit-link/logging';
 
-import { describeError } from '../common/utils/errors.js';
 import { CacheService } from '../redis/cache.service.js';
-import { RedisService } from '../redis/redis.service.js';
 
 /** The icons in Redis, under the cache prefix: one value for every replica. */
 export const BOSS_ICONS_CACHE_KEY = 'pve:boss-icons';
@@ -27,12 +24,7 @@ export type BossIconMap = Record<string, string>;
  */
 @Injectable()
 export class BossIcons {
-  private readonly logger = new RunLogger(BossIcons.name);
-
-  constructor(
-    private readonly cache: CacheService,
-    private readonly redis: RedisService,
-  ) {}
+  constructor(private readonly cache: CacheService) {}
 
   /** Every icon found so far; empty before the first pass, or without Redis. */
   async all(): Promise<BossIconMap> {
@@ -41,33 +33,6 @@ export class BossIcons {
 
   async save(icons: BossIconMap): Promise<void> {
     await this.cache.set(BOSS_ICONS_CACHE_KEY, icons, BOSS_ICONS_TTL_SECONDS);
-  }
-
-  /**
-   * The right to run a pass, for `seconds`: one replica a day asks Blizzard,
-   * the others read what it stored. False when another replica holds it, or
-   * without Redis (nowhere to store icons then anyway).
-   */
-  async claimPass(seconds: number): Promise<boolean> {
-    try {
-      const claimed = await this.redis.client.set(this.redis.key('job', 'boss-icons'), '1', {
-        condition: 'NX',
-        expiration: { type: 'EX', value: seconds },
-      });
-      return claimed === 'OK';
-    } catch (error) {
-      this.logger.warn(`Boss icons pass not claimed: ${describeError(error)}`);
-      return false;
-    }
-  }
-
-  /** Gives the claim up after a pass that could not finish, so any replica may retry. */
-  async releasePass(): Promise<void> {
-    try {
-      await this.redis.client.del(this.redis.key('job', 'boss-icons'));
-    } catch (error) {
-      this.logger.warn(`Boss icons claim not released: ${describeError(error)}`);
-    }
   }
 }
 

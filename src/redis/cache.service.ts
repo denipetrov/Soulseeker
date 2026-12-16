@@ -6,6 +6,14 @@ import type { Env } from '../config/env.schema.js';
 import { RedisService } from './redis.service.js';
 import { SharedFlight } from './shared-flight.service.js';
 
+/** Deletes KEYS[1] only if it holds ARGV[1]. */
+const DELETE_IF_SCRIPT = `
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  return redis.call('DEL', KEYS[1])
+end
+return 0
+`;
+
 /**
  * JSON values in Redis with a TTL, under `<prefix>cache:`.
  *
@@ -113,6 +121,22 @@ export class CacheService {
   async delete(key: string): Promise<void> {
     try {
       await this.redis.client.del(this.redis.key('cache', key));
+    } catch (error) {
+      this.logger.warn(`Cache delete failed for ${key}: ${describeError(error)}`);
+    }
+  }
+
+  /**
+   * Deletes the value only if it is still `expected`, in one step. A replica
+   * that found a value bad then drops it without dropping the good one another
+   * replica stored meanwhile.
+   */
+  async deleteIf(key: string, expected: unknown): Promise<void> {
+    try {
+      await this.redis.client.eval(DELETE_IF_SCRIPT, {
+        keys: [this.redis.key('cache', key)],
+        arguments: [JSON.stringify(expected)],
+      });
     } catch (error) {
       this.logger.warn(`Cache delete failed for ${key}: ${describeError(error)}`);
     }

@@ -94,7 +94,8 @@ Outside production, **http://localhost:3001/docs** documents every route.
    Cloudflare Turnstile token.
 2. Every API call carries `Authorization: Bearer <access token>`, an ES256 JWT that is
    checked locally. It lives 10 minutes and is renewed with the refresh token, which
-   rotates on every use.
+   rotates on every use and works once: a second use (another tab refreshing at the same
+   moment) gets `invalid_grant`, and that tab should take the tokens the first one stored.
 3. Each call is rate-limited per session and per IP, in Redis, so every replica shares the
    count.
 4. Query parameters are validated. A bad one answers 400 and lists every problem.

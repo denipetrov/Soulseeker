@@ -24,9 +24,16 @@ export interface ConsumeResult {
  * has rolled out of the window. A sorted set per request would be exact, but
  * 32,400 members an hour per provider is a lot of memory for a precision
  * nobody needs: a bucket is 1/60th of the window here.
+ *
+ * The clock is Redis's own (`TIME`) unless the caller passes one, so replicas
+ * whose clocks drift apart still agree on which bucket is current.
  */
 const CONSUME_SCRIPT = `
 local now = tonumber(ARGV[1])
+if not now then
+  local time = redis.call('TIME')
+  now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
+end
 local cost = tonumber(ARGV[2])
 local prefix = ARGV[3]
 local count = (#ARGV - 3) / 4
@@ -79,8 +86,9 @@ export class RedisRollingWindow {
     if (windows.length === 0) throw new RangeError('at least one window is required');
   }
 
-  async tryConsume(cost = 1, now = Date.now()): Promise<ConsumeResult> {
-    const args = [String(now), String(cost), this.prefix];
+  /** `now` is for tests; without it the script reads Redis's clock. */
+  async tryConsume(cost = 1, now?: number): Promise<ConsumeResult> {
+    const args = [now === undefined ? '' : String(now), String(cost), this.prefix];
 
     for (const window of this.windows) {
       args.push(

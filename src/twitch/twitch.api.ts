@@ -135,13 +135,15 @@ export class TwitchApi {
 
     try {
       let payload: unknown;
+      const token = await this.token();
       try {
-        payload = await this.request(url, params, await this.token());
+        payload = await this.request(url, params, token);
       } catch (error) {
         if (!(error instanceof HTTPError) || error.response.statusCode !== 401) throw error;
 
-        // Revoked or expired early: once more with a new token.
-        await this.cache.delete(TOKEN_KEY);
+        // Revoked or expired early: once more with a new token. Only the token
+        // that failed goes; one another replica already replaced it with stays.
+        await this.cache.deleteIf(TOKEN_KEY, token);
         payload = await this.request(url, params, await this.token());
       }
 

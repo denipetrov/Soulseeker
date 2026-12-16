@@ -8,6 +8,7 @@ import type { CharacterDocument } from '../characters/entities/character.entity.
 import type { Env } from '../config/env.schema.js';
 import { Collections, Indexes } from '../database/collections.js';
 import { MongoService } from '../database/mongo.service.js';
+import { describeError } from '../common/utils/errors.js';
 import { CacheService } from '../redis/cache.service.js';
 import { hiddenCharacterKey, parseHiddenCharacterKey, type HiddenCharacter } from './hidden-key.js';
 
@@ -20,6 +21,9 @@ const PVP_IDS_KEY = 'hidden:pvp-ids';
  * else checks the list as it answers, so it needs no purge.
  */
 const FILTERED_IN_QUERY = ['pvp:board:', 'pve:mplus-board:', 'search:'];
+
+/** When the answers are purged a second time after a change: past any read begun before it. */
+export const HIDDEN_REPURGE_MS = 10_000;
 
 /** Rankwarden's `hidden_entries` document. */
 interface HiddenEntryDocument {
@@ -221,14 +225,32 @@ export class HiddenList {
     };
   }
 
-  /** Drops the cached list and every cached answer filtered by it in the query. */
+  /**
+   * Drops the cached list and every cached answer filtered by it in the query,
+   * now and once more `HIDDEN_REPURGE_MS` later: a replica that read the old
+   * list just before can still be writing the list, the ids or a board page
+   * from it. The second purge drops those, so the change holds without waiting
+   * out their TTL.
+   */
   async invalidate(): Promise<void> {
+    await this.purge();
+    this.logger.log('Hidden list changed');
+
+    const again = setTimeout(() => {
+      void this.purge().catch((error: unknown) => {
+        this.logger.warn(`Hidden list second purge failed: ${describeError(error)}`);
+      });
+    }, HIDDEN_REPURGE_MS);
+    again.unref();
+  }
+
+  private async purge(): Promise<void> {
     // Reads begun before the change are not handed to anyone asking after it.
     this.listRead = null;
     this.idsRead = null;
     await this.cache.delete(LIST_KEY);
     await this.cache.delete(PVP_IDS_KEY);
     const purged = await this.cache.deleteByPrefix(FILTERED_IN_QUERY);
-    this.logger.log(`Hidden list changed: ${purged} cached answer(s) dropped`);
+    this.logger.debug(`Hidden list purge: ${purged} cached answer(s) dropped`);
   }
 }

@@ -1,6 +1,7 @@
 import type { Db } from 'mongodb';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { RedisService } from '../src/redis/redis.service.js';
 import {
   anonymousTokens,
   bootTestApp,
@@ -202,10 +203,18 @@ describe('GET /news/forum-post', () => {
     expect(requests()).toHaveLength(0);
   });
 
-  it('is a 404, not cached, for a post the forum no longer has', async () => {
+  it('is a 404, not cached past a few seconds, for a post the forum no longer has', async () => {
     expect((await get(`/news/forum-post?id=${GONE}`)).status).toBe(404);
+    // Within FLIGHT_NONE_MS every replica answers from the "found nothing" marker.
     expect((await get(`/news/forum-post?id=${GONE}`)).status).toBe(404);
+    expect(requests()).toHaveLength(1);
 
+    // Once it expires, the forum is asked again.
+    const redis = app.app.get(RedisService);
+    for await (const keys of redis.client.scanIterator({ MATCH: redis.key('flight-none', '*') })) {
+      if (keys.length > 0) await redis.client.del(keys);
+    }
+    expect((await get(`/news/forum-post?id=${GONE}`)).status).toBe(404);
     expect(requests()).toHaveLength(2);
   });
 

@@ -98,7 +98,8 @@ async function board(query: string): Promise<{ status: number; body: unknown }> 
   return { status: response.status, body: await response.json() };
 }
 
-const claimKey = () => app.app.get(RedisService).key('job', 'specs');
+const claimKey = () => app.app.get(RedisService).key('job', 'specs', 'lock');
+const doneKey = () => app.app.get(RedisService).key('job', 'specs', 'done');
 
 beforeAll(async () => {
   app = await bootTestApp();
@@ -200,6 +201,7 @@ describe('SpecsJob', () => {
     await expect(app.app.get(SpecsJob).check()).rejects.toThrow();
 
     expect(await app.app.get(RedisService).client.exists(claimKey())).toBe(0);
+    expect(await app.app.get(RedisService).client.exists(doneKey())).toBe(0);
     expect(await app.app.get(CacheService).get(SPECS_CACHE_KEY)).toBeNull();
     expect(specSlugOf(GEARWRIGHT.id)).toBeNull();
     expect(specSlugOf(1480)).toBe('devourer');

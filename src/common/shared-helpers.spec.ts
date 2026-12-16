@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { inRegions } from '../pvp/world.js';
 import { UpstreamProvider } from './health/upstream-provider.js';
 import { attemptsLabel, attemptsSpent, isEmptyBody } from './http/upstream-response.js';
-import { afterResponse } from './logging/after-response.js';
+import { afterResponse, drainAfterResponse } from './logging/after-response.js';
 import { RunKind } from './logging/run-kind.js';
 import { BudgetSpentException, upstreamFailure } from './quota/budget-spent.exception.js';
 import { BudgetExhaustedError } from './quota/request-budget.js';
@@ -83,5 +83,31 @@ describe('afterResponse', () => {
     await done;
     expect(order).toEqual(['caller', 'work']);
     expect(failed).toHaveBeenCalledWith(expect.objectContaining({ message: 'boom' }));
+  });
+
+  it('is waited for at shutdown, up to the timeout', async () => {
+    let finished = false;
+    afterResponse(
+      RunKind.Sync,
+      async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        finished = true;
+      },
+      () => undefined,
+    );
+
+    expect(await drainAfterResponse(1000)).toBe(0);
+    expect(finished).toBe(true);
+
+    let release!: () => void;
+    afterResponse(
+      RunKind.Sync,
+      () => new Promise<void>((resolve) => (release = resolve)),
+      () => undefined,
+    );
+    expect(await drainAfterResponse(20)).toBe(1);
+
+    release();
+    expect(await drainAfterResponse(1000)).toBe(0);
   });
 });

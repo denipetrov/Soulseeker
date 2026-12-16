@@ -96,7 +96,7 @@ of melee and ranged (§7, The spec table).
 | `BlizzardModule` | `ProfileApi` (profile, specializations, PvP, media, statistics, equipment, achievements, raid encounters) |
 | `RaiderIoModule` | `RaiderIoCharacterApi`, `RaiderIoGuildApi`, `RaiderIoMythicPlusApi` (run details, cutoff analysis) |
 | `RankwardenModule` | `RankwardenSyncClient` |
-| `SeasonsModule` | `CurrentSeasons` (PvP and M+ current season per region, 60 s in memory), `PveCatalogue` (raids and M+ seasons, in Redis), `BossIcons` (boss icon URLs, in Redis) |
+| `SeasonsModule` | `CurrentSeasons` (PvP and M+ current season per region, 60 s in memory, one read at a time), `PveCatalogue` (raids and M+ seasons, in Redis), `BossIcons` (boss icon URLs, in Redis) |
 | `SearchModule` | `/search/suggestions` |
 | `PvpModule` | every `/pvp/*` route; `PvpSeasonsService`, `BoardEnricher`, `PvpSeasonRewardsService` |
 | `SpecsModule` | `SpecsJob`: Blizzard's classes and specs into the spec table, daily |
@@ -135,7 +135,9 @@ These are separate from Rankwarden's, and shared across replicas through Redis.
 | Raider.io | rolling minute (12 buckets) | 900/min |
 
 - `RedisRollingWindow` checks every window and charges them all in one Lua script, so
-  two replicas cannot both take the last slot.
+  two replicas cannot both take the last slot. The script reads Redis's clock (`TIME`), not
+  the pod's, so replicas whose clocks drift apart still agree on the current bucket.
+  `usage()` (the health report) still uses the pod's clock.
 - **Every attempt is charged, retries included**: `budget.acquire()` runs in got's
   `beforeRequest` hook, which runs again for each retry.
 - A spent window shorter than `BUDGET_WAIT_MS` (the per-second one) is waited out. A
@@ -163,6 +165,13 @@ replicas at once cost twice the budget and was synced to Rankwarden twice, which
   - Every other caller polls `peek` every 150 ms until it answers.
   - If the lock disappears and `peek` has nothing (the load failed, or found nothing), the
     waiter claims the lock and loads itself.
+  - **Heartbeat.** The holder renews the lock every 10 s (token-checked `PEXPIRE`), so a load
+    slower than 30 s (retries with backoff) never lets a second replica in.
+  - **Found nothing.** A load that answers null leaves `<prefix>flight-none:<key>` for 10 s
+    (`FLIGHT_NONE_MS`). Waiters, and callers within those 10 s on any replica, answer null
+    from it with `loaded: false` instead of loading again. A 404 is re-asked after 10 s.
+  - **Deadline.** A waiter still waiting after 30 s loads for itself, but with
+    `loaded: false`: the holder, still renewing, does the once-per-fetch work (the sync).
 - **`load` must write its result to the cache before returning.** The lock is released
   after `load`, so a waiter that sees the lock gone always finds the result.
 - **`peek` must accept only a result newer than the caller already had** (compare
@@ -186,7 +195,10 @@ replicas at once cost twice the budget and was synced to Rankwarden twice, which
   - `upstreamFailure(upstream, subject, error)` (`src/common/quota/budget-spent.exception.ts`):
     the 503 for a spent budget, else the 502, with the reason for the log line.
   - `afterResponse(kind, work, onError)` (`src/common/logging/after-response.ts`): work after
-    the answer (the character syncs, account linking), as its own run, never awaited.
+    the answer (the character syncs, account linking), as its own run, never awaited. Each
+    task is tracked until it ends; at shutdown `AfterResponseDrain` (`beforeApplicationShutdown`,
+    before Mongo and Redis close) waits up to 15 s for them, and logs how many it left. Helm's
+    `preStopSleepSeconds` (5) plus that drain fits the 30 s grace period.
   - `isEmptyBody`, `attemptsSpent`, `attemptsLabel` (`src/common/http/upstream-response.ts`) for
     the Blizzard and Raider.io clients, which keep their own catch blocks (statuses that count as
     an answer, and redaction, differ).
@@ -227,7 +239,15 @@ replicas at once cost twice the budget and was synced to Rankwarden twice, which
   - The Grant lives at most `OIDC_SESSION_MAX_SECONDS` (30 days). After that the visitor
     gets a new anonymous session.
 - **Storage.** `oidc-redis.adapter.ts` keeps everything under `<prefix>oidc:*`, with the
-  provider's TTLs, and a per-grant index of keys so a revocation removes them all.
+  provider's TTLs, and a per-grant index of keys so a revocation removes them all. The
+  index's expiry is set in the same MULTI as the token (`EXPIRE NX`, then `GT`), so it only
+  ever lengthens.
+- **One use per refresh token.** `consume` sets `<key>:consumed` with `SET NX` (Lua, with the
+  token's TTL), and `find` reads it back as `consumed`. The same refresh token (or code)
+  presented to two replicas at once used to pass both; now the second gets `invalid_grant`.
+  The grant is not revoked for it (two tabs refreshing together is not theft), but the
+  front end must treat `invalid_grant` on refresh as "another tab refreshed": re-read its
+  stored tokens, not log out.
 - **API guard.** `AccessTokenGuard` verifies locally with `jose` against the public JWKS
   (issuer, audience, `ES256`, `at+jwt`, scope `api:read`) and sets `req.auth`. A route
   marked `@RequireScopes(...)` also needs those scopes: without them, 403
@@ -269,8 +289,12 @@ replicas at once cost twice the budget and was synced to Rankwarden twice, which
   - **Scopes.** The token's scope is `api:read account`; `openid` only shapes the ID token,
     which the front end ignores. The anonymous grant never gets `account`.
   - **Storage.** `BattleNetAccounts` keeps, in Redis (`<prefix>bnet:account:<id>`, TTL
-    `OIDC_SESSION_MAX_SECONDS` from the latest login): the BattleTag, the user's Blizzard
-    token (24 h, no refresh token) and the last character list. `AccountService.find`
+    `OIDC_SESSION_MAX_SECONDS` from the latest login): the BattleTag and the user's Blizzard
+    token (24 h, no refresh token). The last character list is apart, in
+    `<prefix>bnet:characters:<id>`, so a login and a list stored on two replicas never
+    overwrite each other. A login is one MULTI (set the account, renew the list's expiry);
+    a list is stored by a Lua script only while the account exists, expiring with it, so a
+    list read before a logout cannot bring the account back. `AccountService.find`
     needs none of it: a `bnet:<digits>` subject is a valid account, so a logout on one
     device does not break another device's refresh.
   - **Logout.** Revoking the refresh token fires `grant.revoked`. The provider factory's
@@ -508,9 +532,10 @@ Blizzard at runtime, so a class or spec Blizzard adds needs no deploy.
   known at start.
 - **`SpecsJob`** (`src/specs/specs.job.ts`, in `SpecsModule`).
   - Each replica, at start-up and every `SPECS_RETRY_SECONDS` (an hour), takes the table
-    from Redis (`ss:cache:game:specs`, 30 days) and runs a pass if it wins the day's
-    claim (`SET NX` on `ss:job:specs`, `SPECS_REFRESH_SECONDS`). A failed pass releases
-    the claim and leaves the stored table alone.
+    from Redis (`ss:cache:game:specs`, 30 days) and runs a pass unless one finished within
+    `SPECS_REFRESH_SECONDS` (`ss:job:specs:done`). One replica runs it, holding
+    `ss:job:specs:lock` (10 min). A failed pass stamps nothing and leaves the stored table
+    alone. Both jobs use `DailyPass` (`src/redis/daily-pass.ts`).
   - A pass reads Blizzard's class and spec indexes (`BLIZZARD_PATH_PLAYABLE_CLASSES`,
     `…_SPECIALIZATIONS`). A spec spirit-link has is taken from it; only a spec it lacks
     costs a record (`BLIZZARD_PATH_PLAYABLE_SPECIALIZATION`) for its class and role, four
@@ -1330,9 +1355,13 @@ the front end's build-time `boss-icons.mjs` script, so a new raid needs no redep
   (`BOSS_ICONS_CACHE_KEY`, ~25 KB), kept 30 days and renewed by every pass. A boss
   missing from the map is served `iconUrl: null`; if Redis is down, every boss is.
 - **Job.** `BossIconsJob` (`src/pve/boss-icons/boss-icons.job.ts`, in `PveModule`).
-  - Each replica checks at start and every `BOSS_ICONS_RETRY_SECONDS` (an hour). A pass
-    runs only on the replica that wins `SET NX` on `ss:job:boss-icons`, which expires
-    after `BOSS_ICONS_REFRESH_SECONDS` (a day): one pass a day across every replica.
+  - Each replica checks at start and every `BOSS_ICONS_RETRY_SECONDS` (an hour) whether a
+    pass is due (`DailyPass`, `src/redis/daily-pass.ts`):
+    - `ss:job:boss-icons:done`, for `BOSS_ICONS_REFRESH_SECONDS` (a day), holds a
+      fingerprint of the catalogue's bosses at the last complete pass. A raid added since
+      changes it, so its bosses are looked up within the hour, not the next day.
+    - `ss:job:boss-icons:lock` (`SET NX`, 10 min) lets one replica run it. A pod killed
+      mid-pass costs at most 10 minutes, not the day.
   - A pass looks up only the bosses the map lacks. It reads the achievement index
     (`BLIZZARD_PATH_ACHIEVEMENTS`, static namespace, `en_US`, ~1.3 MB), then, four at a
     time, the descriptions (`BLIZZARD_PATH_ACHIEVEMENT`) it needs and each match's media
@@ -1340,7 +1369,7 @@ the front end's build-time `boss-icons.mjs` script, so a new raid needs no redep
   - Cost on today's 253 bosses: the first pass ~200 requests in ~12 s, finding 237;
     after that, 1 request a day (the index) until a raid is added.
   - The first failed request stops the pass. What it found is kept (merged over what
-    Redis holds), and the claim is released, so the next hourly check retries.
+    Redis holds), and no done stamp is set, so the next hourly check retries.
   - `BOSS_ICONS_ENABLED=false` turns the job off (the tests do); icons already stored
     are still served.
 - **Matching** (`src/pve/boss-icons/boss-icons.matcher.ts`, pure, unit-tested on real
@@ -1360,7 +1389,7 @@ the front end's build-time `boss-icons.mjs` script, so a new raid needs no redep
     achievements. The front end's script had the same 237.
 - **Why Blizzard's render server.** Raider.io's CDN serves icons by name only, and
   Blizzard gives numeric file ids. The 56 px images are the same pictures.
-- **To refresh now:** delete `ss:job:boss-icons`; the next hourly check runs a pass.
+- **To refresh now:** delete `ss:job:boss-icons:done`; the next hourly check runs a pass.
   Deleting `ss:cache:pve:boss-icons` as well makes it look up every boss again.
 
 ### PvE raids
@@ -1782,7 +1811,8 @@ top hundred guilds, from the `guilds` boards on Rankwarden's `raids` documents.
   defaults to `mythic`. There is no fallback to an easier difficulty.
 - **Shape.**
   - `{ region, difficulty, raid, updatedAt, guilds }`. `raid` is `{ slug, name, icon,
-    encounters }` from the catalogue.
+    encounters }` from the catalogue, laid over the cached board as it is served, so boss
+    icons found after the board was cached show at once.
   - `updatedAt` is when Rankwarden last read the board (`guildsUpdatedAt`).
   - Each of `guilds` keeps everything stored (`rank`, `regionRank`, `encountersPulled`,
     `encountersDefeated`, with dates as ISO strings), with `guildId` replaced by the
@@ -1911,8 +1941,10 @@ the 10 live World of Warcraft streams with the most viewers right now.
 - **Twitch.** `TwitchApi` uses Soulseeker's application (`TWITCH_CLIENT_ID`,
   `TWITCH_CLIENT_SECRET`, both required; in the `soulseeker-app` Secret) with the client
   credentials grant. The app token (about two months) is in Redis under `twitch:app-token`
-  until an hour before it expires, shared by every replica. A 401 drops it and retries once
-  with a new one. Helix allows 800 requests a minute per app.
+  until an hour before it expires, shared by every replica. A 401 drops it, only if Redis
+  still holds that same token (`CacheService.deleteIf`, compare-and-delete), and retries once
+  with a new one: a replica holding an old token never drops the new one another replica
+  stored. Helix allows 800 requests a minute per app.
 - **Calls and cache.** One Helix `streams` request per language (20 streams, so the list
   still fills when featured streamers drop out of it), one for the featured logins, and one
   `users` request for the profile pictures not yet cached. Stream lists are cached for
@@ -1969,7 +2001,8 @@ out of every answer, and changes the list only through Rankwarden.
     nobody is hidden there.
   - `invalidate()` drops the list, the ids and the cached answers filtered in the query
     (`pvp:board:`, `pve:mplus-board:`, `search:`), through `CacheService.deleteByPrefix`
-    (SCAN, never KEYS).
+    (SCAN, never KEYS). It purges again 10 s later (`HIDDEN_REPURGE_MS`): an answer another
+    replica computed from the old list and stored just after the first purge goes too.
 - **Where:**
   - **In the query**, so totals and paging stay exact: search (PvP `$nor` by id; M+ `key
     $nin`; guilds `id $nin`), `/pvp/leaderboard` live and archived, `/pvp/cutoffs` counts and
@@ -2194,6 +2227,7 @@ Each endpoint has one integration file:
 | `/oidc/*`, `/session`, guards | `test/auth.spec.ts` |
 | Battle.net login, `/me/characters`, account links | `test/bnet-login.spec.ts` |
 | budgets across replicas | `test/budgets.spec.ts` |
+| replicas sharing Redis: `DailyPass`, `SharedFlight` found-nothing, refresh-token reuse, account list, `deleteIf` | `test/multi-pod.spec.ts` |
 | compression | `test/compression.spec.ts` |
 | Swagger | `test/docs.spec.ts` |
 | `/health*` | `test/health.spec.ts` |
@@ -2462,7 +2496,8 @@ Read [deploy/README.md](deploy/README.md) for the full procedure. What an agent 
   setting, `--set-string envOverrides.KEY=value`, e.g. adding a dev origin to `CORS_ORIGINS`.
 - **Charts.**
   - `soulseeker`:
-    - Deployment.
+    - Deployment, with a `preStop` sleep (`preStopSleepSeconds`, 5; 0 turns it off) so a
+      stopping pod serves while it leaves the load balancer.
     - HPA: 2–6 replicas at 70% CPU. `autoscaling.enabled=false` falls back to `replicas`.
     - PDB: `minAvailable: 1` whenever at least two replicas run.
     - ConfigMap from `env/production.env`. A credential there fails the render.

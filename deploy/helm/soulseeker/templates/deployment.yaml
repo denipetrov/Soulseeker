@@ -89,6 +89,15 @@ spec:
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 3
+          {{- if .Values.preStopSleepSeconds }}
+          # Keeps serving while the endpoint is withdrawn from the Gateway and
+          # Service, so requests routed in that moment are not refused. Then
+          # SIGTERM, and the app drains its background work (up to 15 s).
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "{{ .Values.preStopSleepSeconds }}"]
+          {{- end }}
           securityContext:
             {{- include "soulseeker.containerSecurity" . | nindent 12 }}
           resources:
