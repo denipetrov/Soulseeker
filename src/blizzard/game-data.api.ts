@@ -22,9 +22,12 @@ import {
   keystoneDungeonIndexSchema,
   playableClassIndexSchema,
   playableRaceIndexSchema,
+  playableMediaSchema,
   playableRaceSchema,
   playableSpecializationIndexSchema,
   playableSpecializationSchema,
+  pvpTierIndexSchema,
+  pvpTierSchema,
   talentTreeIndexSchema,
   type NamedEntry,
 } from './schemas/game-data-index.schema.js';
@@ -41,6 +44,17 @@ export interface PlayableRaceRecord {
   faction: string;
   isAlliedRace: boolean;
   classIds: number[];
+}
+
+/** A rated PvP tier's record, as `SpecsJob` reads it. */
+export interface PvpTierRecord {
+  id: number;
+  name: Record<string, string>;
+  /** Blizzard's bracket type: `ARENA_2v2`, `ARENA_3v3`, `BATTLEGROUNDS`, `SHUFFLE`, `BLITZ`. */
+  bracketType: string;
+  minRating: number;
+  /** Null for the top tier (Blizzard's 0): no ceiling. */
+  maxRating: number | null;
 }
 
 /** One Game Data index: path, namespace and the list it holds. */
@@ -111,6 +125,8 @@ export class GameDataApi {
   private readonly specializationPath: string;
   private readonly racePath: string;
   private readonly journalPaths: { expansions: string; expansion: string; instance: string };
+  private readonly mediaPaths: { class: string; specialization: string };
+  private readonly pvpTierPaths: { index: string; one: string };
 
   constructor(
     private readonly http: BlizzardHttpService,
@@ -135,6 +151,14 @@ export class GameDataApi {
       expansions: config.get('BLIZZARD_PATH_JOURNAL_EXPANSIONS', { infer: true }),
       expansion: config.get('BLIZZARD_PATH_JOURNAL_EXPANSION', { infer: true }),
       instance: config.get('BLIZZARD_PATH_JOURNAL_INSTANCE', { infer: true }),
+    };
+    this.mediaPaths = {
+      class: config.get('BLIZZARD_PATH_PLAYABLE_CLASS_MEDIA', { infer: true }),
+      specialization: config.get('BLIZZARD_PATH_PLAYABLE_SPECIALIZATION_MEDIA', { infer: true }),
+    };
+    this.pvpTierPaths = {
+      index: config.get('BLIZZARD_PATH_PVP_TIERS', { infer: true }),
+      one: config.get('BLIZZARD_PATH_PVP_TIER', { infer: true }),
     };
   }
 
@@ -244,6 +268,57 @@ export class GameDataApi {
     );
 
     return journalInstanceSchema.parse(payload).expansion?.id ?? null;
+  }
+
+  /** The URL of a class's icon on Blizzard's render server; null when it has none. */
+  async playableClassIcon(id: number): Promise<string | null> {
+    return this.mediaIcon(fillPath(this.mediaPaths.class, { classId: id }));
+  }
+
+  /** The URL of a spec's icon on Blizzard's render server; null when it has none. */
+  async playableSpecializationIcon(id: number): Promise<string | null> {
+    return this.mediaIcon(fillPath(this.mediaPaths.specialization, { specializationId: id }));
+  }
+
+  /** The rated PvP tiers' ids. */
+  async pvpTierIds(): Promise<number[]> {
+    const payload = await this.http.get(this.region, this.pvpTierPaths.index, {
+      namespace: 'static',
+      locale: 'en_US',
+    });
+
+    return pvpTierIndexSchema.parse(payload).tiers.map((tier) => tier.id);
+  }
+
+  /** One rated PvP tier: its bracket type and rating band, named in every language. */
+  async pvpTier(id: number): Promise<PvpTierRecord> {
+    const payload = await this.http.get(
+      this.region,
+      fillPath(this.pvpTierPaths.one, { pvpTierId: id }),
+      { namespace: 'static', locale: null },
+    );
+    const tier = pvpTierSchema.parse(payload);
+
+    return {
+      id: tier.id,
+      name: tier.name,
+      bracketType: tier.bracket.type,
+      minRating: tier.min_rating,
+      maxRating: tier.max_rating > 0 ? tier.max_rating : null,
+    };
+  }
+
+  /** A media record's icon: the `icon` asset, else the only one (class media has no `key`). */
+  private async mediaIcon(path: string): Promise<string | null> {
+    try {
+      const payload = await this.http.get(this.region, path, { namespace: 'static', locale: null });
+      const assets = playableMediaSchema.parse(payload).assets ?? [];
+
+      return (assets.find((asset) => asset.key === 'icon') ?? assets[0])?.value ?? null;
+    } catch (error) {
+      if (error instanceof BlizzardApiError && error.isNotFound) return null;
+      throw error;
+    }
   }
 
   /** The URL of an achievement's icon on Blizzard's render server; null when it has none. */

@@ -6,6 +6,7 @@ import { RunLogger } from '@denipetrov/spirit-link/logging';
 
 import { UpstreamProvider } from '../../common/health/upstream-provider.js';
 import type { Env } from '../../config/env.schema.js';
+import { forumSiteSchema, type ForumSitePayload } from './forum-category.schema.js';
 import { forumPostSchema, type ForumPostPayload } from './forum-post.schema.js';
 
 /** Health is kept per region; the forum is one site, so it has one. */
@@ -24,7 +25,8 @@ export class ForumApiError extends Error {
 }
 
 /**
- * Reads single posts from Blizzard's forums: `GET <FORUM_BASE_URL>/posts/<id>.json`.
+ * Reads single posts from Blizzard's forums: `GET <FORUM_BASE_URL>/posts/<id>.json`,
+ * and the forum's categories: `GET <FORUM_BASE_URL>/site.json`.
  *
  * A public Discourse endpoint: no key, no token, no quota of ours to charge.
  * The forum rate-limits anonymous clients by address; a 429 is retried after
@@ -81,21 +83,39 @@ export class ForumApi {
    * it (403: deleted, or moved somewhere private).
    */
   async post(id: number): Promise<ForumPostPayload | null> {
-    const url = `${this.baseUrl}/posts/${id}.json`;
+    return this.get(`${this.baseUrl}/posts/${id}.json`, forumPostSchema.parse, true);
+  }
+
+  /** The forum's categories, as its `site.json` lists them. */
+  async categories(): Promise<ForumSitePayload['categories']> {
+    const site = await this.get(`${this.baseUrl}/site.json`, forumSiteSchema.parse, false);
+    // Never null: a 403 or 404 is a failure here.
+    return site!.categories;
+  }
+
+  /**
+   * One JSON document, its outcome recorded in the forum's health. With
+   * `absentIsNull`, a 403 or 404 is the forum answering "not here": null.
+   */
+  private async get<T>(
+    url: string,
+    parse: (payload: unknown) => T,
+    absentIsNull: boolean,
+  ): Promise<T | null> {
     const startedAt = Date.now();
 
     try {
       const payload = await this.client.get(url).json<unknown>();
-      const post = forumPostSchema.parse(payload);
+      const parsed = parse(payload);
 
       this.health.recordSuccess(UpstreamProvider.Forum, FORUM_REGION, Date.now() - startedAt);
 
-      return post;
+      return parsed;
     } catch (error) {
       if (error instanceof HTTPError) {
         const status = error.response.statusCode;
 
-        if (status === 403 || status === 404) {
+        if (absentIsNull && (status === 403 || status === 404)) {
           // The forum answering "not here", not the forum failing.
           this.health.recordSuccess(UpstreamProvider.Forum, FORUM_REGION, Date.now() - startedAt);
           return null;

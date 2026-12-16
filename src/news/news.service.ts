@@ -10,7 +10,21 @@ import { CacheService } from '../redis/cache.service.js';
 import type { ForumPostQuery, ForumPostsQuery } from './dto/forum-posts-query.dto.js';
 import { ForumApi } from './forum/forum.api.js';
 import { absoluteHtml, avatarUrlOf, previewOf, type ForumPostDocument } from './news.mapper.js';
-import type { ForumPostResponse, ForumPostsResponse } from './news.types.js';
+import type {
+  ForumCategoriesResponse,
+  ForumCategory,
+  ForumPostResponse,
+  ForumPostsResponse,
+} from './news.types.js';
+
+/** The forum's categories in Redis, for every replica. */
+export const FORUM_CATEGORIES_CACHE_KEY = 'news:forum-categories';
+/** Categories change a few times a year; a day keeps the 450 KB read rare. */
+const FORUM_CATEGORIES_TTL_SECONDS = 86_400;
+
+/** `0088cc` → `#0088cc`; null for what is not a colour. */
+const hexColor = (value: string | null | undefined): string | null =>
+  value && /^[0-9a-f]{3}([0-9a-f]{3})?$/i.test(value) ? `#${value.toLowerCase()}` : null;
 
 /** What is cached of a post: what the forum said, not what `forum_posts` says. */
 type ForumPostBody = Pick<
@@ -52,6 +66,8 @@ const PREVIEW_PROJECTION = {
  *   is cached per post for `FORUM_POST_CACHE_TTL_SECONDS`, once across
  *   replicas; the preview half is read from `forum_posts` every time, so a
  *   reply count or a renamed topic shows at once.
+ * - **Categories** from the forum's `site.json`, once a day across replicas,
+ *   so a post's `categoryId` can be named and coloured.
  */
 @Injectable()
 export class NewsService {
@@ -134,6 +150,44 @@ export class NewsService {
     const preview = previewOf(stored, this.forum.base);
 
     return { ...preview, ...body, createdAt: preview.createdAt ?? body.createdAt };
+  }
+
+  /** The forum's categories, in its order. */
+  async categories(): Promise<ForumCategoriesResponse> {
+    const categories = await this.cache.getOrLoad(
+      FORUM_CATEGORIES_CACHE_KEY,
+      () => this.fetchCategories(),
+      FORUM_CATEGORIES_TTL_SECONDS,
+      { acrossReplicas: true },
+    );
+
+    return { categories: categories! };
+  }
+
+  private async fetchCategories(): Promise<ForumCategory[]> {
+    let categories;
+    try {
+      categories = await this.forum.categories();
+    } catch (error) {
+      this.logger.warn(`Forum categories not fetched: ${describeError(error)}`);
+      throw new BadGatewayException('The forum could not be reached; retry later.');
+    }
+
+    return categories
+      .map((category) => ({
+        id: category.id,
+        name: category.name,
+        slug: category.slug,
+        parentId: category.parent_category_id ?? null,
+        color: hexColor(category.color),
+        textColor: hexColor(category.text_color),
+        position: category.position ?? null,
+      }))
+      .sort(
+        (a, b) =>
+          (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER) ||
+          a.id - b.id,
+      );
   }
 
   /** The post's text and author from the forum; null when the forum no longer shows it. */

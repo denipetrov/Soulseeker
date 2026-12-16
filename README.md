@@ -128,7 +128,7 @@ All need a token except health, `/oidc` and the Battle.net login redirects
 
 | Route | Purpose |
 | --- | --- |
-| `GET /pvp/seasons` | Every PvP season, newest first: per region its dates, live/final flags and 3v3 and RBG title cutoffs |
+| `GET /pvp/seasons` | Every PvP season, newest first: per region its dates, live/final flags, ladder families (`brackets`) and 3v3 and RBG title cutoffs |
 | `GET /pvp/season-rewards?season=42&includeSeasons=true` | One season's titles and mounts by achievement, Vicious mounts, and Gladiator and Elite sets, arsenals and tabards (default: the newest); `includeSeasons=true` adds every season, for a picker |
 | `GET /pvp/leaderboard?region=eu&seasonId=42&bracket=3v3&page=1` | A ladder page, live or archived; optional `class`/`spec`, or `role`/`subRole` |
 | `GET /pvp/cutoffs?region=eu&bracket=shuffle` | Title cutoffs and how many of each spec reach them, optionally for one `role`/`subRole`; with `class`+`spec`, the characters |
@@ -160,10 +160,10 @@ Races Blizzard adds are read by the same daily job.
 | `GET /pve/character?region=us&realmSlug=illidan&characterName=Bondd` | One character from Raider.io (whole page, or `raidProgression` / `mplusSeasonScore`); syncs runs. `hasPvPData` (on a current PvP ladder); the whole page has `accountId` and, when linked, `alts` (every Mythic+ character of the account, with score and best runs) |
 | `GET /pve/guild?region=eu&realmSlug=tarren-mill&guildName=Echo` | One guild widget: summary (with `guildId`), `showFullRoster`, a raid, or one boss kill |
 | `POST /pve/favorites` `{ characters: [...], guilds: [1047044] }` | Up to 50 favorite characters (as on PvP) and 50 guilds (by id), from Rankwarden: each character's current Mythic+ standing, each guild's standing on the current raid's boards |
-| `GET /pve/raids` | Every catalogued raid, each boss with its `iconUrl` |
+| `GET /pve/raids` | Every catalogued raid, each boss with its `iconUrl`; the raid in progress marked `current`, re-releases with their `originalSlug` |
 | `GET /pve/raid?raidSlug=current&region=world&difficulty=mythic` | One raid's top 100 guilds |
 | `GET /pve/bosses?region=world&raidSlug=current&top=10` | The first guilds to kill each boss |
-| `GET /pve/mplus-seasons` | Every Mythic+ season with dungeons, cutoffs and `hasArchivedData`, and every affix |
+| `GET /pve/mplus-seasons` | Every Mythic+ season with dungeons, cutoffs, `hasArchivedData` and Raider.io's score colours, and every affix |
 | `GET /pve/mplus-leaderboard?region=world&season=current&class=mage&spec=arcane` | Mythic+ characters by score, paged; optional `class`/`spec`, or `role`/`subRole` |
 | `GET /pve/mplus-runs?region=world&season=current&dungeon=murder-row` | Mythic+ runs by score, paged |
 | `GET /pve/mplus-run?keystoneRunId=19324786` | One run's details and roster, from Raider.io |
@@ -179,6 +179,7 @@ Races Blizzard adds are read by the same daily job.
 | --- | --- |
 | `GET /news/forum-posts?page=1&pageSize=20&categoryId=171` | Blizzard's latest forum posts (Blue Tracker), previews, newest first, paged |
 | `GET /news/forum-post?id=31190437` | One of those posts in full (HTML and Markdown), from the forum, cached for an hour |
+| `GET /news/categories` | The forum's categories (name, slug, parent, colours), to name a post's `categoryId`, cached for a day |
 
 **Twitch**
 
@@ -206,9 +207,10 @@ To get the admin key in the cluster:
 | Route | Purpose |
 | --- | --- |
 | `GET /i18n/names?locale=de_DE` | Class, spec, race, hero talent, affix, dungeon, raid and boss names in one language, from Blizzard, for translating what Raider.io sends in English |
-| `GET /classes-and-specs?locale=de_DE` | Every class with its playable specs (role, sub-role) and each spec's hero talent trees: exactly what the `class` and `spec` filters accept |
+| `GET /classes-and-specs?locale=de_DE` | Every class (colour, icon) with its playable specs (role, sub-role, icon) and each spec's two hero talent trees: exactly what the `class` and `spec` filters accept |
 | `GET /races?locale=de_DE` | Every race by Blizzard id, with faction, allied-race flag and playable classes |
-| `GET /expansions?locale=de_DE` | Every expansion, newest first: `id` as `expansionId` elsewhere (11 Midnight), the journal id and the name |
+| `GET /expansions?locale=de_DE` | Every expansion, newest first: `id` as `expansionId` elsewhere (11 Midnight), the journal id and the name (Blizzard's; European languages keep the English titles) |
+| `GET /pvp/tiers?locale=de_DE` | The rated PvP tiers (Unranked … Elite) of each ladder family, with their rating bands |
 
 Raider.io answers in English only. The front end translates PvE names by looking them up
 by the ids and slugs every answer carries. `/pvp/character` is already translated: it takes
@@ -259,7 +261,7 @@ src/
   seasons/                    current seasons, raid and Mythic+ catalogue
   search/                     /search/suggestions
   pvp/                        PvP endpoints; specs.ts holds the class and spec table
-  specs/                      SpecsJob: Blizzard's classes, specs, races and expansions, daily; /classes-and-specs, /races, /expansions
+  specs/                      SpecsJob: Blizzard's classes, specs, races, expansions and PvP tiers, daily; /classes-and-specs, /races, /expansions, /pvp/tiers
   pve/                        PvE endpoints; shared/ holds the season resolver and guild join
   localization/               /i18n/names: translated game names from Blizzard
   news/                       /news/*: Blue Tracker posts (forum_posts) and the forum client

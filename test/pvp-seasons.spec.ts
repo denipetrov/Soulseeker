@@ -79,6 +79,29 @@ async function seed(): Promise<void> {
       rewards: rewards(2858),
     },
   ]);
+
+  // The ladders: season 41 archived with 3v3 and a Shuffle spec ladder; season
+  // 42 live with 2v2 and Blitz. Rows of other seasons and regions count for none.
+  const row = (seasonId: number, region: string, rating = 1800) => ({ seasonId, region, rating });
+  for (const name of [
+    'archive_entries',
+    '2v2_ratings',
+    '3v3_ratings',
+    'shuffle_ratings',
+    'blitz_ratings',
+  ]) {
+    await db.collection(name).deleteMany({});
+  }
+  await db.collection('archive_entries').insertMany([
+    { ...row(41, 'eu'), bracket: '3v3' },
+    { ...row(41, 'eu'), bracket: 'shuffle-mage-fire' },
+    { ...row(40, 'eu'), bracket: 'rbg' },
+    { ...row(41, 'us'), bracket: 'blitz-druid-feral' },
+  ]);
+  await db.collection('2v2_ratings').insertOne(row(42, 'eu'));
+  await db.collection('blitz_ratings').insertOne(row(42, 'eu'));
+  await db.collection('3v3_ratings').insertOne(row(42, 'us'));
+  await db.collection('shuffle_ratings').insertOne(row(41, 'eu'));
 }
 
 /** The TTL Redis holds for one of this service's keys. */
@@ -128,9 +151,9 @@ describe('PvpSeasonsService', () => {
     expect(current?.cutoffs['3v3']?.rating).toBe(2858);
 
     // Every season is cached, not only the one asked for.
-    expect(await ttlOf('pvp:season:eu:41')).toBeGreaterThan(3590);
-    expect(await ttlOf('pvp:season:eu:42')).toBeGreaterThan(3590);
-    expect(await ttlOf('pvp:seasons')).toBeGreaterThan(3590);
+    expect(await ttlOf('pvp:v2:season:eu:41')).toBeGreaterThan(3590);
+    expect(await ttlOf('pvp:v2:season:eu:42')).toBeGreaterThan(3590);
+    expect(await ttlOf('pvp:v2:seasons')).toBeGreaterThan(3590);
   });
 
   it('answers from the cache without MongoDB once filled', async () => {
@@ -182,13 +205,13 @@ describe('PvpSeasonsService', () => {
     await db
       .collection('season_state')
       .updateOne({ region: 'eu' }, { $set: { 'rewards.0.ratingCutoff': 2900 } });
-    await deleteKey('pvp:season:eu:41');
+    await deleteKey('pvp:v2:season:eu:41');
 
     const [live, archived] = await seasons.regionSeasons('eu');
     // 42 was still cached; 41 came back from the reload.
     expect(live?.cutoffs['3v3']?.rating).toBe(2858);
     expect(archived).toMatchObject({ seasonId: 41 });
-    expect(await ttlOf('pvp:season:eu:41')).toBeGreaterThan(3590);
+    expect(await ttlOf('pvp:v2:season:eu:41')).toBeGreaterThan(3590);
   });
 
   it('answers null for 2v2, which awards no title', async () => {
@@ -216,6 +239,7 @@ describe('GET /pvp/seasons', () => {
           seasonId: 42,
           name: 'Season 42',
           current: true,
+          brackets: ['2v2', 'blitz'],
           regions: {
             eu: {
               startsAt: '2026-08-18T15:00:00.000Z',
@@ -223,6 +247,7 @@ describe('GET /pvp/seasons', () => {
               current: true,
               final: false,
               rewardsFetchedAt: null,
+              brackets: ['2v2', 'blitz'],
               cutoffs: {
                 '3v3': { rating: 2858, title: 'Gladiator', achievementId: 1, factions: null },
                 rbg: null,
@@ -234,6 +259,7 @@ describe('GET /pvp/seasons', () => {
           seasonId: 41,
           name: 'Season 41',
           current: false,
+          brackets: ['3v3', 'shuffle'],
           regions: {
             eu: {
               startsAt: '2026-03-18T04:00:00.000Z',
@@ -241,6 +267,7 @@ describe('GET /pvp/seasons', () => {
               current: false,
               final: true,
               rewardsFetchedAt: null,
+              brackets: ['3v3', 'shuffle'],
               cutoffs: {
                 '3v3': { rating: 3154, title: 'Gladiator', achievementId: 1, factions: null },
                 rbg: null,
@@ -250,7 +277,7 @@ describe('GET /pvp/seasons', () => {
         },
       ],
     });
-    expect(await ttlOf('pvp:season-list')).toBeGreaterThan(3590);
+    expect(await ttlOf('pvp:v2:season-list')).toBeGreaterThan(3590);
   });
 
   it('answers from the cache once filled', async () => {

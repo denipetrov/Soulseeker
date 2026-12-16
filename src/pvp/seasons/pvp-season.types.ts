@@ -8,6 +8,10 @@ export type CoreBracket = (typeof CORE_BRACKETS)[number];
 export const SPEC_FAMILIES = ['shuffle', 'blitz'] as const;
 export type SpecFamily = (typeof SPEC_FAMILIES)[number];
 
+/** Every ladder family, in the order the brackets are listed. */
+export const BRACKET_FAMILIES = [...CORE_BRACKETS, ...SPEC_FAMILIES] as const;
+export type BracketFamily = (typeof BRACKET_FAMILIES)[number];
+
 export type Faction = 'alliance' | 'horde';
 
 export interface FactionCutoff {
@@ -62,6 +66,8 @@ export interface PvpSeason {
   /** Cutoffs are final: taken from the archive, not from a season still moving. */
   final: boolean;
   rewardsFetchedAt: string | null;
+  /** The ladder families with at least one rated character in the region's season. */
+  brackets: BracketFamily[];
   cutoffs: Record<CoreBracket, Cutoff | null>;
   specCutoffs: Record<SpecFamily, Record<string, SpecCutoff>>;
 }
@@ -90,6 +96,8 @@ export interface PvpSeasonRegion {
   final: boolean;
   /** When Rankwarden last read the cutoffs; null when it has none. */
   rewardsFetchedAt: string | null;
+  /** The ladder families with at least one rated character in the region (`2v2` … `blitz`). */
+  brackets: BracketFamily[];
   /**
    * The title cutoffs of the ladders with one cutoff for everyone. 2v2 awards
    * no title; the per-spec Shuffle and Blitz cutoffs are on `GET /pvp/cutoffs`.
@@ -105,6 +113,12 @@ export interface PvpSeasonListEntry {
   name: string | null;
   /** Live in at least one region. */
   current: boolean;
+  /**
+   * The ladder families the season has in any region, in the order `2v2`,
+   * `3v3`, `rbg`, `shuffle`, `blitz`. Rankwarden holds Shuffle ladders from
+   * season 34 and Blitz from 38 (none archived for 33 and 37).
+   */
+  brackets: BracketFamily[];
   /** Per region; a region Rankwarden has no record of the season for is absent. */
   regions: Partial<Record<Region, PvpSeasonRegion>>;
 }

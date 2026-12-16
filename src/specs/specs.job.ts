@@ -26,11 +26,14 @@ import { DailyPass } from '../redis/daily-pass.js';
 import { RedisService } from '../redis/redis.service.js';
 import {
   numberExpansions,
+  playableHeroTrees,
+  PVP_TIER_BRACKET_TYPES,
   usePlayableData,
   type Expansion,
   type Faction,
   type PlayableData,
   type PlayableRace,
+  type PvpTier,
 } from './playable-data.js';
 
 /** The specs pass covers one thing, Blizzard's lists: done is done for the day. */
@@ -40,8 +43,12 @@ const SPECS_PASS_FINGERPRINT = 'lists';
 export const SPECS_CACHE_KEY = 'game:specs';
 /** Races Blizzard lists that `src/characters/races.ts` lacks, by English name. */
 export const RACES_CACHE_KEY = 'game:races';
-/** Names in every language, hero trees, races and expansions (`PlayableData`). */
-export const PLAYABLE_CACHE_KEY = 'game:playable';
+/**
+ * Names in every language, icons, hero trees, races, expansions and PvP tiers
+ * (`PlayableData`). The version changes with the shape, so a replica never
+ * reads a value written in an older one.
+ */
+export const PLAYABLE_CACHE_KEY = 'game:playable:v2';
 /** Kept long past the daily pass that renews it, so a pass that cannot run takes nothing away. */
 const SPECS_TTL_SECONDS = 30 * 86_400;
 /** Blizzard records read at once. */
@@ -72,6 +79,7 @@ export interface SpecsPass {
   newRaces: string[];
   races: number;
   expansions: number;
+  pvpTiers: number;
   /** Blizzard requests the pass made. */
   requests: number;
 }
@@ -94,7 +102,7 @@ async function inPool<T, R>(items: readonly T[], work: (item: T) => Promise<R>):
 /**
  * Keeps the spec table (`src/pvp/specs.ts`), the race ids
  * (`src/characters/races.ts`) and `PlayableData` (`GET /classes-and-specs`,
- * `/races`, `/expansions`) in step with Blizzard, so a class or spec Blizzard
+ * `/races`, `/expansions`, `/pvp/tiers`) in step with Blizzard, so a class or spec Blizzard
  * adds is accepted by the filters, listed on the tier lists and hero talents,
  * and named on the PvE boards, and a new race gets its id on character pages,
  * without a deploy.
@@ -106,7 +114,9 @@ async function inPool<T, R>(items: readonly T[], work: (item: T) => Promise<R>):
  *   (10 minutes, so a killed pod does not block the day). A pass that fails
  *   stamps nothing, so another look within the hour retries.
  * - Specs: the class and spec indexes, then every spec's record (its class,
- *   role and hero talent trees). A spec Blizzard lists without a record (404)
+ *   role and hero talent trees, placeholders and repeats left out:
+ *   `playableHeroTrees`), and every class's and spec's icon. A spec Blizzard
+ *   lists without a record (404)
  *   is not released and not taken: on 16 December 2026 Witch, Slayer and
  *   Inquisitor. A spec counts only with a class Blizzard lists. The table
  *   never drops below spirit-link's (`useSpecTable`).
@@ -119,9 +129,13 @@ async function inPool<T, R>(items: readonly T[], work: (item: T) => Promise<R>):
  *   when one of its instances names it as its expansion; its least-shared
  *   instances are asked first, so a real tier costs one request. Kept tiers in
  *   journal id order are numbered from 0, as `expansionId` (Midnight is 11).
- * - About 120 Blizzard requests a day, in about 10 s, on 16 December 2026:
- *   4 indexes, 43 spec, 31 race and 13 tier records, and the instance records
- *   that tell the tiers apart.
+ * - PvP tiers: the tier index, then every tier's record (bracket type and
+ *   rating band). A bracket type this service has no family for is logged and
+ *   left out.
+ * - About 220 Blizzard requests a day, in about 15 s, on 16 December 2026:
+ *   5 indexes, 43 spec, 31 race, 13 journal tier and 45 PvP tier records,
+ *   13 class and 40 spec icons, and the instance records that tell the
+ *   journal tiers apart.
  * - Blizzard has no melee and ranged: a damage spec spirit-link lacks matches
  *   `role=dps` but neither sub-role, and each pass logs it at warn until a
  *   spirit-link release lists it.
@@ -196,11 +210,12 @@ export class SpecsJob implements OnApplicationBootstrap, OnApplicationShutdown {
       return request();
     };
 
-    const [classIndex, specIndex, raceIndex, tiers] = await Promise.all([
+    const [classIndex, specIndex, raceIndex, tiers, pvpTierIds] = await Promise.all([
       counted(() => this.gameData.index('classes')),
       counted(() => this.gameData.index('specializations')),
       counted(() => this.gameData.index('races')),
       counted(() => this.gameData.journalExpansions()),
+      counted(() => this.gameData.pvpTierIds()),
     ]);
 
     const classes: GameClass[] = classIndex.flatMap((entry) => {
@@ -240,8 +255,20 @@ export class SpecsJob implements OnApplicationBootstrap, OnApplicationShutdown {
       });
       specData[entry.id] = {
         name: entry.name,
-        heroTalents: record.heroTalents.map((tree) => ({ id: tree.id, name: tree.name })),
+        iconUrl: null,
+        heroTalents: playableHeroTrees(record.heroTalents),
       };
+    });
+
+    const classIcons = await inPool(classIndex, (entry) =>
+      counted(() => this.gameData.playableClassIcon(entry.id)),
+    );
+    const specIds = Object.keys(specData).map(Number);
+    const specIcons = await inPool(specIds, (id) =>
+      counted(() => this.gameData.playableSpecializationIcon(id)),
+    );
+    specIds.forEach((id, index) => {
+      specData[id]!.iconUrl = specIcons[index] ?? null;
     });
 
     const raceRecords = await inPool(raceIndex, (entry) =>
@@ -250,14 +277,21 @@ export class SpecsJob implements OnApplicationBootstrap, OnApplicationShutdown {
     const playableRaces = this.playableRaces(raceIndex, raceRecords, classById);
     const races = this.newRaces(playableRaces);
     const expansions = await this.expansions(tiers, counted);
+    const pvpTiers = await this.pvpTiers(pvpTierIds, counted);
 
     const table: SpecTable = { classes, specs };
     const playable: PlayableData = {
       builtAt: new Date().toISOString(),
-      classes: Object.fromEntries(classIndex.map((entry) => [entry.id, entry.name])),
+      classes: Object.fromEntries(
+        classIndex.map((entry, index) => [
+          entry.id,
+          { name: entry.name, iconUrl: classIcons[index] ?? null },
+        ]),
+      ),
       specs: specData,
       races: playableRaces,
       expansions,
+      pvpTiers,
     };
     await Promise.all([
       this.cache.set(SPECS_CACHE_KEY, table, SPECS_TTL_SECONDS),
@@ -282,7 +316,7 @@ export class SpecsJob implements OnApplicationBootstrap, OnApplicationShutdown {
       `Specs: ${table.classes.length} classes, ${table.specs.length} specs ` +
         `(${beyondSeed.length} beyond spirit-link, ${unreleased} unreleased), ` +
         `${playableRaces.length} races (${Object.keys(races).length} new), ` +
-        `${expansions.length} expansions, ${requests} Blizzard requests`,
+        `${expansions.length} expansions, ${pvpTiers.length} PvP tiers, ${requests} Blizzard requests`,
     );
 
     return {
@@ -293,6 +327,7 @@ export class SpecsJob implements OnApplicationBootstrap, OnApplicationShutdown {
       unreleased,
       races: playableRaces.length,
       expansions: expansions.length,
+      pvpTiers: pvpTiers.length,
       requests,
     };
   }
@@ -405,6 +440,36 @@ export class SpecsJob implements OnApplicationBootstrap, OnApplicationShutdown {
     }
 
     return numberExpansions(tiers.filter((_, index) => kept[index]));
+  }
+
+  /** Every rated PvP tier on a family this service knows, by id. */
+  private async pvpTiers(
+    ids: number[],
+    counted: <T>(request: () => Promise<T>) => Promise<T>,
+  ): Promise<PvpTier[]> {
+    const records = await inPool(ids, (id) => counted(() => this.gameData.pvpTier(id)));
+    const unknown = new Set<string>();
+    const tiers = records.flatMap((record): PvpTier[] => {
+      const bracket = PVP_TIER_BRACKET_TYPES[record.bracketType];
+      if (!bracket) {
+        unknown.add(record.bracketType);
+        return [];
+      }
+      return [
+        {
+          id: record.id,
+          name: record.name,
+          bracket,
+          minRating: record.minRating,
+          maxRating: record.maxRating,
+        },
+      ];
+    });
+    if (unknown.size > 0) {
+      this.logger.warn(`PvP tiers of unknown bracket types left out: ${[...unknown].join(', ')}`);
+    }
+
+    return tiers.sort((a, b) => a.id - b.id);
   }
 
   private schedule(delayMs: number): void {

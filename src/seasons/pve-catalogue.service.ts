@@ -318,16 +318,7 @@ export class PveCatalogue {
    * them. A tie goes to the newer raid. Null only with an empty catalogue.
    */
   async currentRaid(now = Date.now()): Promise<CatalogueRaid | null> {
-    const raids = await this.currentExpansionRaids(now);
-    const open = raids.filter((raid) => isOpen(raid, now));
-    const started = raids.filter((raid) => hasStarted(raid, now));
-    const candidates = open.length > 0 ? open : started.length > 0 ? started : raids;
-
-    // Newest first already, so the first of the most bosses is the newer.
-    return candidates.reduce<CatalogueRaid | null>(
-      (best, raid) => (!best || raid.encounters.length > best.encounters.length ? raid : best),
-      null,
-    );
+    return currentRaidOf(await this.raids(), now);
   }
 
   async mplusSeason(slug: string): Promise<CatalogueMplusSeason | null> {
@@ -419,6 +410,24 @@ export class PveCatalogue {
           .find((score): score is number => typeof score === 'number' && score > 0) ?? null,
     }));
   }
+}
+
+/**
+ * Of `raids` (the catalogue's, newest first), the raid in progress: what
+ * `PveCatalogue.currentRaid` answers, for a caller holding the list.
+ */
+export function currentRaidOf<T extends CatalogueRaid>(raids: readonly T[], now: number): T | null {
+  if (raids.length === 0) return null;
+  const current = currentExpansionRaidsOf(raids, now);
+  const open = current.filter((raid) => isOpen(raid, now));
+  const started = current.filter((raid) => hasStarted(raid, now));
+  const candidates = open.length > 0 ? open : started.length > 0 ? started : current;
+
+  // Newest first already, so the first of the most bosses is the newer.
+  return candidates.reduce<T | null>(
+    (best, raid) => (!best || raid.encounters.length > best.encounters.length ? raid : best),
+    null,
+  );
 }
 
 /**

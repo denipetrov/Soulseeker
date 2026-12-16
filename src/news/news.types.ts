@@ -49,3 +49,23 @@ export interface ForumPostResponse extends ForumPostPreview {
   /** When Soulseeker read the post from the forum. */
   fetchedAt: string;
 }
+
+/** A forum category, as `categoryId` on the posts names it. */
+export interface ForumCategory {
+  id: number;
+  name: string;
+  slug: string;
+  /** The category it sits in; null for a top-level one. */
+  parentId: number | null;
+  /** The forum's colour for it, `#0088cc`; null when it has none. */
+  color: string | null;
+  /** The colour of text drawn on `color`. */
+  textColor: string | null;
+  /** The forum's order, lowest first; null when it gives none. */
+  position: number | null;
+}
+
+export interface ForumCategoriesResponse {
+  /** In the forum's order. */
+  categories: ForumCategory[];
+}

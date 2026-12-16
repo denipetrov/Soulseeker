@@ -4,7 +4,7 @@ import { RunLogger } from '@denipetrov/spirit-link/logging';
 
 import type { Region } from '../../blizzard/blizzard.constants.js';
 import type { Env } from '../../config/env.schema.js';
-import { Collections } from '../../database/collections.js';
+import { Collections, RATING_COLLECTIONS } from '../../database/collections.js';
 import { MongoService } from '../../database/mongo.service.js';
 import { CacheService } from '../../redis/cache.service.js';
 import { CurrentSeasons } from '../../seasons/current-seasons.service.js';
@@ -18,22 +18,30 @@ import {
   seasonKeyOf,
   unknownBrackets,
 } from './pvp-season.mapper.js';
-import type {
-  Cutoff,
-  PvpSeason,
-  PvpSeasonIndex,
-  PvpSeasonsResponse,
-  PvpSeasonSummary,
-  SpecCutoff,
+import {
+  BRACKET_FAMILIES,
+  CORE_BRACKETS,
+  type BracketFamily,
+  type Cutoff,
+  type PvpSeason,
+  type PvpSeasonIndex,
+  type PvpSeasonsResponse,
+  type PvpSeasonSummary,
+  type SpecCutoff,
 } from './pvp-season.types.js';
 
+/**
+ * The keys' version, changed with the shape of what they hold (2: `brackets`),
+ * so a replica never reads a value an older one wrote.
+ */
+const VERSION = 'v2';
 /** The list of every region's seasons. */
-const INDEX_KEY = 'pvp:seasons';
+const INDEX_KEY = `pvp:${VERSION}:seasons`;
 /** `GET /pvp/seasons`: every season, its regions side by side. */
-const LIST_KEY = 'pvp:season-list';
-/** One region's season with its cutoffs: `pvp:season:eu:42`. */
+const LIST_KEY = `pvp:${VERSION}:season-list`;
+/** One region's season with its cutoffs: `pvp:v2:season:eu:42`. */
 const seasonCacheKey = (region: Region, seasonId: number) =>
-  `pvp:season:${seasonKeyOf(region, seasonId)}`;
+  `pvp:${VERSION}:season:${seasonKeyOf(region, seasonId)}`;
 
 /**
  * The shortest time between two reloads on one replica when the index lags
@@ -58,10 +66,10 @@ const SEASON_PROJECTION = {
 /**
  * PvP seasons and their title cutoffs, live and archived, from Redis.
  *
- * The cache holds one entry per region and season (`pvp:season:<region>:<id>`),
+ * The cache holds one entry per region and season (`pvp:v2:season:<region>:<id>`),
  * so a leaderboard reads exactly the season it shows, about 15 KB, an index
- * of every region's seasons (`pvp:seasons`), and the answer of
- * `GET /pvp/seasons` (`pvp:season-list`). All of them are written
+ * of every region's seasons (`pvp:v2:seasons`), and the answer of
+ * `GET /pvp/seasons` (`pvp:v2:season-list`). All of them are written
  * together, in one transaction with one TTL (`PVP_SEASONS_CACHE_TTL_SECONDS`,
  * an hour), so they expire together.
  *
@@ -77,6 +85,12 @@ const SEASON_PROJECTION = {
  * the new season was a 404 and cutoffs, tier lists and hero talents stayed on
  * the old one for up to an hour. A season id a caller asks for triggers it
  * only when it is a live one.
+ *
+ * Each season's `brackets` (the ladder families with a rated character) are
+ * read with it: per region and family, one `findOne` on an index's prefix —
+ * `archive_board` (seasonId, region, bracket) for an archived season, the live
+ * ratings' `board_order` (seasonId, region) for a live one. About 300 reads
+ * a load, each a single index key.
  */
 @Injectable()
 export class PvpSeasonsService {
@@ -300,6 +314,36 @@ export class PvpSeasonsService {
     return this.reloading;
   }
 
+  /** `seasons` with the ladder families each has a rated character on. */
+  private async withBrackets(seasons: PvpSeason[]): Promise<PvpSeason[]> {
+    const archive = this.mongo.collection(Collections.ArchiveEntries);
+    const has = async (season: PvpSeason, family: BracketFamily): Promise<boolean> => {
+      const where = { seasonId: season.seasonId, region: season.region };
+      const found = season.final
+        ? await archive.findOne(
+            {
+              ...where,
+              // Spec ladders are `shuffle-mage-fire`: a prefix, read off the index.
+              bracket: (CORE_BRACKETS as readonly string[]).includes(family)
+                ? family
+                : { $regex: `^${family}-` },
+            },
+            { projection: { _id: 1 } },
+          )
+        : await this.mongo
+            .collection(RATING_COLLECTIONS[family])
+            .findOne(where, { projection: { _id: 1 } });
+      return found !== null;
+    };
+
+    return Promise.all(
+      seasons.map(async (season) => {
+        const found = await Promise.all(BRACKET_FAMILIES.map((family) => has(season, family)));
+        return { ...season, brackets: BRACKET_FAMILIES.filter((_, index) => found[index]) };
+      }),
+    );
+  }
+
   private async load(): Promise<PvpSeason[]> {
     const [archived, live] = await Promise.all([
       this.mongo
@@ -314,7 +358,7 @@ export class PvpSeasonsService {
         .toArray(),
     ]);
 
-    const seasons = buildSeasons(archived, live);
+    const seasons = await this.withBrackets(buildSeasons(archived, live));
     const unknown = unknownBrackets([...archived, ...live]);
     if (unknown.length > 0) {
       this.logger.warn(`Season rewards on brackets not read here, left out: ${unknown.join(', ')}`);

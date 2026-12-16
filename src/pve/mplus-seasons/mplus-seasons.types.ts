@@ -72,6 +72,19 @@ export interface MplusSeason {
    * data is not archived yet, and for seasons never archived.
    */
   hasArchivedData: boolean;
+  /**
+   * The colours Raider.io paints the season's scores in, highest score first:
+   * a score takes the colour of the first step at or below it. Null where
+   * Raider.io has none or could not be read.
+   */
+  scoreColors: MplusScoreColor[] | null;
+}
+
+/** One step of a season's score colours. */
+export interface MplusScoreColor {
+  score: number;
+  /** `#ff8000`. */
+  color: string;
 }
 
 /** A weekly affix, as `mplus_affixes` stores it. */

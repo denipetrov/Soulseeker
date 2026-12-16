@@ -75,6 +75,43 @@ beforeAll(async () => {
       encounters: [],
       catalogueUpdatedAt: new Date(),
     },
+    {
+      id: 14030,
+      slug: 'vault-of-the-incarnates',
+      name: 'Vault of the Incarnates',
+      shortName: 'VOTI',
+      icon: null,
+      expansionId: 9,
+      starts: { us: new Date('2022-12-13T15:00:00Z') },
+      ends: { us: new Date('2023-05-09T15:00:00Z') },
+      encounters: [],
+      catalogueUpdatedAt: new Date(),
+    },
+    {
+      id: 14031,
+      slug: 'awakened-vault-of-the-incarnates',
+      name: 'Awakened Vault of the Incarnates',
+      shortName: 'AVOTI',
+      icon: null,
+      expansionId: 9,
+      starts: { us: new Date('2024-04-23T15:00:00Z') },
+      ends: { us: new Date('2024-05-07T15:00:00Z') },
+      encounters: [],
+      catalogueUpdatedAt: new Date(),
+    },
+    {
+      // Its original has left the catalogue.
+      id: 13224,
+      slug: 'fated-castle-nathria',
+      name: 'Fated Castle Nathria',
+      shortName: 'FCN',
+      icon: null,
+      expansionId: 8,
+      starts: { us: new Date('2022-08-02T15:00:00Z') },
+      ends: { us: new Date('2022-10-25T15:00:00Z') },
+      encounters: [],
+      catalogueUpdatedAt: new Date(),
+    },
   ]);
 
   token = (await anonymousTokens(app)).access_token;
@@ -94,6 +131,9 @@ describe('GET /pve/raids', () => {
     expect(body.raids.map((raid: Json) => raid.slug)).toEqual([
       'the-unbinding-of-kithix',
       'nerubar-palace',
+      'awakened-vault-of-the-incarnates',
+      'vault-of-the-incarnates',
+      'fated-castle-nathria',
       'the-emerald-nightmare',
     ]);
     expect(body.raids[1]).toEqual({
@@ -102,6 +142,9 @@ describe('GET /pve/raids', () => {
       shortName: 'NP',
       expansionId: 10,
       icon: 'inv_achievement_raid_nerubarpalace',
+      current: false,
+      rerelease: false,
+      originalSlug: null,
       starts: { us: '2024-09-10T15:00:00.000Z', eu: '2024-09-11T04:00:00.000Z' },
       ends: { us: '2025-02-25T15:00:00.000Z', eu: '2025-02-26T04:00:00.000Z' },
       encounters: [
@@ -115,7 +158,30 @@ describe('GET /pve/raids', () => {
     const { body } = await raids();
 
     expect(body.raids[0]).toMatchObject({ icon: '8039569', ends: { us: null } });
-    expect(body.raids[2]).toMatchObject({ icon: null, ends: { us: '2016-11-15T15:00:00.000Z' } });
+    expect(body.raids[5]).toMatchObject({ icon: null, ends: { us: '2016-11-15T15:00:00.000Z' } });
+  });
+
+  it('marks the raid in progress, and each re-release with its original', async () => {
+    const { body } = await raids();
+    const flags = Object.fromEntries(
+      body.raids.map((raid: Json) => [
+        raid.slug,
+        { current: raid.current, rerelease: raid.rerelease, originalSlug: raid.originalSlug },
+      ]),
+    );
+
+    expect(flags).toEqual({
+      'the-unbinding-of-kithix': { current: true, rerelease: false, originalSlug: null },
+      'nerubar-palace': { current: false, rerelease: false, originalSlug: null },
+      'awakened-vault-of-the-incarnates': {
+        current: false,
+        rerelease: true,
+        originalSlug: 'vault-of-the-incarnates',
+      },
+      'vault-of-the-incarnates': { current: false, rerelease: false, originalSlug: null },
+      'fated-castle-nathria': { current: false, rerelease: true, originalSlug: null },
+      'the-emerald-nightmare': { current: false, rerelease: false, originalSlug: null },
+    });
   });
 
   it('503 when the raids are neither cached nor readable', async () => {

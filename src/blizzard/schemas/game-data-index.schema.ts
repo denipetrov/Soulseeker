@@ -67,6 +67,30 @@ export const journalExpansionSchema = z.looseObject({
   raids: z.array(instanceRef).optional(),
 });
 
+/**
+ * `data/wow/media/playable-class/{id}` and `…/playable-specialization/{id}`:
+ * the icon on Blizzard's render server. Class media has one asset and no `key`.
+ */
+export const playableMediaSchema = z.looseObject({
+  assets: z.array(z.looseObject({ key: z.string().optional(), value: z.string() })).optional(),
+});
+
+/** `data/wow/pvp-tier/index`: every rated tier of every bracket type. */
+export const pvpTierIndexSchema = z.looseObject({ tiers: z.array(named) });
+
+/**
+ * `data/wow/pvp-tier/{id}`: its rating band (`max_rating` 0 for the top tier,
+ * no ceiling) and bracket type (`ARENA_2v2`, `ARENA_3v3`, `BATTLEGROUNDS`,
+ * `SHUFFLE`, `BLITZ`), named in every language (asked with no locale).
+ */
+export const pvpTierSchema = z.looseObject({
+  id: z.number().int(),
+  name: localizedNameSchema,
+  min_rating: z.number().int(),
+  max_rating: z.number().int(),
+  bracket: z.looseObject({ type: z.string() }),
+});
+
 /** `data/wow/journal-instance/{id}`: only the expansion it belongs to is read. */
 export const journalInstanceSchema = z.looseObject({
   id: z.number().int(),

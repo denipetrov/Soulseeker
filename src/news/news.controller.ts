@@ -21,7 +21,12 @@ import {
   type ForumPostsQuery,
 } from './dto/forum-posts-query.dto.js';
 import { NewsService } from './news.service.js';
-import type { ForumPostPreview, ForumPostResponse, ForumPostsResponse } from './news.types.js';
+import type {
+  ForumCategoriesResponse,
+  ForumPostPreview,
+  ForumPostResponse,
+  ForumPostsResponse,
+} from './news.types.js';
 
 const PREVIEW: ForumPostPreview = {
   id: 31190437,
@@ -56,6 +61,20 @@ const POST: ForumPostResponse = {
   markdown: '**December 4, 2026**\n\n* Fixed an issue …',
   replyCount: 12,
   fetchedAt: '2026-12-05T09:00:00.000Z',
+};
+
+const CATEGORIES: ForumCategoriesResponse = {
+  categories: [
+    {
+      id: 171,
+      name: 'Blizzard Tracker',
+      slug: 'blizzard-tracker',
+      parentId: null,
+      color: '#0088cc',
+      textColor: '#ffffff',
+      position: 3,
+    },
+  ],
 };
 
 @ApiTags('news')
@@ -107,5 +126,20 @@ export class NewsController {
     @Query(new ZodValidationPipe(forumPostQuerySchema, 'forum post query')) query: ForumPostQuery,
   ): Promise<ForumPostResponse> {
     return this.news.post(query);
+  }
+
+  /** `GET /news/categories` */
+  @Get('categories')
+  @ApiOperation({
+    summary: 'The forum’s categories, to name and colour a post’s `categoryId`',
+    description:
+      'Every category of the World of Warcraft forums (US), in the forum’s order: id, name, ' +
+      'slug, the parent of a subcategory (`parentId`), and the forum’s colours (`#0088cc`). ' +
+      'Read from the forum’s `site.json`; cached for a day.',
+  })
+  @ApiOkResponse({ description: 'The categories.', schema: { example: CATEGORIES } })
+  @ApiBadGatewayResponse({ description: 'The forum could not be reached.' })
+  categories(): Promise<ForumCategoriesResponse> {
+    return this.news.categories();
   }
 }

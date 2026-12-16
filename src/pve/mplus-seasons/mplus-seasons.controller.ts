@@ -63,6 +63,11 @@ const EXAMPLE: MplusSeasonsResponse = {
         },
       },
       hasArchivedData: false,
+      scoreColors: [
+        { score: 4375, color: '#ff8000' },
+        { score: 4310, color: '#fe7f0b' },
+        { score: 200, color: '#ffffff' },
+      ],
     },
   ],
   affixes: [
@@ -93,10 +98,13 @@ export class MplusSeasonsController {
       'dungeons in full (name, timer, icon and background art) and its title and top-percent ' +
       'cutoffs per region, empty before The War Within season 3. `hasArchivedData` says whether ' +
       'the archive holds the season’s characters or runs, false for the live season. `affixes` ' +
-      'is every affix, by id; affixes are not tied to a season. Cached for an hour.',
+      'is every affix, by id; affixes are not tied to a season. `scoreColors` are the colours ' +
+      'Raider.io paints the season’s scores in, highest first: a score takes the colour of the ' +
+      'first step at or below it; null where Raider.io has none or could not be read. ' +
+      'Cached for an hour; the colours for a day (30 days once a season ends).',
   })
   @ApiOkResponse({ description: 'The seasons and affixes.', schema: { example: EXAMPLE } })
   seasons(): Promise<MplusSeasonsResponse> {
-    return this.mplusSeasons.seasons();
+    return this.mplusSeasons.list();
   }
 }

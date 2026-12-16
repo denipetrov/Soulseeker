@@ -99,7 +99,7 @@ of melee and ranged (§7, The spec table).
 | `SeasonsModule` | `CurrentSeasons` (PvP and M+ current season per region, 60 s in memory, one read at a time), `PveCatalogue` (raids and M+ seasons, in Redis), `BossIcons` (boss icon URLs, in Redis) |
 | `SearchModule` | `/search/suggestions` |
 | `PvpModule` | every `/pvp/*` route; `PvpSeasonsService`, `BoardEnricher`, `PvpSeasonRewardsService` |
-| `SpecsModule` | `SpecsJob`: Blizzard's classes, specs, races and expansions, daily; `/classes-and-specs`, `/races`, `/expansions` (`PlayableController`) |
+| `SpecsModule` | `SpecsJob`: Blizzard's classes, specs, races, expansions and PvP tiers, daily; `/classes-and-specs`, `/races`, `/expansions`, `/pvp/tiers` (`PlayableController`) |
 | `PveModule` | every `/pve/*` route; `MplusSeasonResolver`, `GuildRefs`, `MplusSeasonsService`, `MplusRunsService`, `MplusSeasonRewardsService`, `BossIconsJob` (daily boss icon pass) |
 | `CharactersModule` | read-side entities (`src/characters/entities/`) and the shared identity DTO |
 | `NewsModule` | `/news/*`; `ForumApi` (Blizzard's forums, one post at a time), `NewsService` |
@@ -401,9 +401,16 @@ detail and the cutoff of the ladder it shows, and what `GET /pvp/seasons` lists.
 
 - **`GET /pvp/seasons`** (`pvp-seasons.controller.ts`, no parameters): `{ seasons }`,
   newest first, one entry per Blizzard season id (shared by every region):
-  `{ seasonId, name, current, regions }`. `regions.<us|eu|kr|tw>` is
-  `{ startsAt, endsAt, current, final, rewardsFetchedAt, cutoffs: { '3v3', rbg } }`, regions
-  in that order, a region without a record absent.
+  `{ seasonId, name, current, brackets, regions }`. `regions.<us|eu|kr|tw>` is
+  `{ startsAt, endsAt, current, final, rewardsFetchedAt, brackets, cutoffs: { '3v3', rbg } }`,
+  regions in that order, a region without a record absent.
+  - `brackets`: the ladder families (`2v2`, `3v3`, `rbg`, `shuffle`, `blitz`, in that
+    order) with at least one rated character, per region and their union per season. Read
+    with each load (`withBrackets`): per region-season and family one `findOne` on an index
+    prefix, `archive_board` (`bracket` exact, or `^shuffle-` / `^blitz-`) for a `final`
+    season, the live ratings' `board_order` otherwise; ~300 single-key reads. On 16
+    December 2026: Shuffle from 34, Blitz from 38 (Rankwarden archived none for 33 and 37,
+    though Blizzard listed the ladders); KR has no RBG in 37.
   - `name` is the first non-null across regions; Blizzard left 40, 37 and 33 and older
     unnamed, so it is null there.
   - Seasons before 27 are not listed: Rankwarden marks them `unarchivable` (Blizzard does
@@ -412,7 +419,7 @@ detail and the cutoff of the ladder it shows, and what `GET /pvp/seasons` lists.
   - Only the 3v3 and RBG cutoffs (`Cutoff`, same shape as the leaderboard's). The ~120
     per-spec Shuffle and Blitz cutoffs per season would make the list ~0.5 MB: they are
     on `/pvp/cutoffs` and the leaderboard.
-  - Built by `listOf` (`pvp-season.mapper.ts`) and cached as `pvp:season-list` with the
+  - Built by `listOf` (`pvp-season.mapper.ts`) and cached as `pvp:v2:season-list` with the
     other season keys, in the same transaction and TTL.
 
 - **Methods.**
@@ -433,8 +440,9 @@ detail and the cutoff of the ladder it shows, and what `GET /pvp/seasons` lists.
   `shuffle-overall` / `blitz-overall` aggregates aside) is left out of the cutoffs and
   named at warn on each load (`unknownBrackets`), as it needs this service and Rankwarden.
 - **Cache.**
-  - One Redis entry per region and season, `pvp:season:<region>:<id>` (~15–23 KB), plus
-    an index `pvp:seasons` and the `/pvp/seasons` answer `pvp:season-list`.
+  - One Redis entry per region and season, `pvp:v2:season:<region>:<id>` (~15–23 KB), plus
+    an index `pvp:v2:seasons` and the `/pvp/seasons` answer `pvp:v2:season-list`. The
+    `v2` (`brackets`) changes with the shape, so a replica never reads an older one's.
   - All are written in one transaction with `PVP_SEASONS_CACHE_TTL_SECONDS` (3600), so
     they expire together.
   - A miss reads both collections whole (~64 documents, ~40 ms) and refills every
@@ -540,8 +548,21 @@ Blizzard at runtime, so a class or spec Blizzard adds needs no deploy.
     `…_SPECIALIZATIONS`), then every spec's record (`BLIZZARD_PATH_PLAYABLE_SPECIALIZATION`:
     class, role, hero talent trees), four at a time. A spec counts only with a class
     Blizzard lists; its class and role are the record's.
-  - On 16 December 2026: 120 requests, ~10 s, 13 classes and 40 specs, the same as
-    spirit-link (names too), 31 races, 12 expansions. Blizzard also lists Witch, Slayer and
+  - **Hero trees are cleaned** (`playableHeroTrees`): Blizzard's records carry placeholders
+    named `… [DNT]` (druid 9–12) and every shaman tree three times (Totemic 54/71/74,
+    Stormbringer 55/70/73, Farseer 56/72/75). Placeholders go; of a name listed twice the
+    lowest id stays, the one characters carry. Every spec then has exactly 2, 80 in all
+    (41 distinct ids, as on Rankwarden's characters).
+  - **Icons**: every class's and released spec's media
+    (`BLIZZARD_PATH_PLAYABLE_CLASS_MEDIA`, `…_SPECIALIZATION_MEDIA`; class media has one
+    asset and no `key`), null on a 404. **Colours** are not in Blizzard's API: a hand table,
+    `src/specs/class-colors.ts`, by class id; a class added since is `color: null`.
+  - **PvP tiers**: the tier index (`BLIZZARD_PATH_PVP_TIERS`) and every tier's record
+    (`BLIZZARD_PATH_PVP_TIER`: bracket type, rating band, localized name). Types map to the
+    families (`ARENA_2v2` → `2v2`, `BATTLEGROUNDS` → `rbg`, …); an unknown type is logged
+    and left out. `max_rating` 0 (the top tier) is `maxRating: null`.
+  - On 16 December 2026: 219 requests, ~15 s, 13 classes and 40 specs, the same as
+    spirit-link (names too), 31 races, 12 expansions, 45 PvP tiers (9 per family). Blizzard also lists Witch, Slayer and
     Inquisitor (1496–1498) but answers 404 for their records: not released, so not taken,
     and asked again each pass until they are.
   - **Races, in the same pass.** Blizzard's race index (`BLIZZARD_PATH_PLAYABLE_RACES`),
@@ -561,19 +582,29 @@ Blizzard at runtime, so a class or spec Blizzard adds needs no deploy.
     id order are numbered from 0: `expansionId` as Raider.io and Rankwarden have it
     (Midnight 516 → 11). The journal lists tiers out of order: never number by list order.
   - **`PlayableData`** (`src/specs/playable-data.ts`): class and spec names in every
-    language, each spec's hero trees, the races and the expansions, stored as
-    `ss:cache:game:playable` (30 days, ~52 KB) and loaded into memory with the spec table
-    (`usePlayableData`), hourly on every replica.
+    language and their icons, each spec's hero trees, the races, the expansions and the PvP
+    tiers, stored as `ss:cache:game:playable:v2` (30 days; the version changes with the
+    shape) and loaded into memory with the spec table (`usePlayableData`), hourly on every
+    replica.
   - **Routes** (`PlayableController`, token, `?locale=` as on `/i18n/names`, answered from
     memory, never cached in Redis):
     - `GET /classes-and-specs`: the spec table itself, so exactly what validation
-      accepts, by class; each spec with `role`, `subRole` (`rolesOf`) and `heroTalents`
-      (`{ id, name }`, by id). Before the first pass: English names, empty hero trees,
-      `builtAt: null`.
+      accepts, by class, each with `color` and `iconUrl`; each spec with `role`, `subRole`
+      (`rolesOf`), `iconUrl` and `heroTalents` (`{ id, name }`, by id). Before the first
+      pass: English names, null icons, empty hero trees, `builtAt: null`. ~11 KB.
     - `GET /races`: every race by id (`raceId`), with `faction` (`alliance`, `horde`,
       `neutral`), `isAlliedRace` and `classIds`. 503 before the first pass.
     - `GET /expansions`: `{ id, journalId, name }`, newest first. 503 before the first
-      pass.
+      pass. Names are the journal's, with `EXPANSION_NAME_CORRECTIONS` where Blizzard's
+      own data elsewhere differs: 1 is "The Burning Crusade" (the journal drops "The") in
+      every European locale; 0 is "Classico" in it_IT (journal: "Classiche") and
+      "Classic" in es_ES (journal: "World of Warcraft"). European locales, Russian
+      included, keep the English titles on purpose, as the game does (achievement
+      category "Подземелья Legion"); zh_TW 艾澤拉斯 for Classic is Blizzard's own, kept.
+    - `GET /pvp/tiers`: `{ brackets: { 2v2, 3v3, rbg, shuffle, blitz } }`, each family's
+      tiers lowest first, `{ id, name, minRating, maxRating }`. Bands overlap by 25 as
+      Blizzard lists them (Combatant I 975–1200, Combatant II 1175–1400). 503 before the
+      first pass. ~3 KB.
   - `SPECS_ENABLED=false` (the tests) keeps spirit-link's list and the hand-kept races.
 - **What Blizzard cannot give: melee and ranged.** Its record has a role (tank, healer,
   damage) but no sub-role. A damage spec spirit-link lacks matches `role=dps` but neither
@@ -1423,7 +1454,8 @@ the front end's build-time `boss-icons.mjs` script, so a new raid needs no redep
 ### PvE raids
 
 `GET /pve/raids` (`src/pve/raids/raids.controller.ts`) lists every raid in the catalogue:
-`{ raids: CatalogueRaid[] }`, with all 31 raids today, ~32 KB before compression.
+`{ raids }`, each a `CatalogueRaid` plus `current`, `rerelease` and `originalSlug`, with all
+32 raids today, ~32 KB before compression.
 
 - **Source.** `PveCatalogue.raids()`: the list in Redis, shared by every replica, read
   from Mongo when it is missing. It is up to 10 minutes (`PVE_CATALOGUE_TTL_SECONDS`)
@@ -1436,6 +1468,11 @@ the front end's build-time `boss-icons.mjs` script, so a new raid needs no redep
   - `icon` is Raider.io's value as stored: an icon name (`inv_1215_raid_achievement_kithix`)
     or, on some raids, a numeric file id (`8039569`). It is null on Legion raids. The front
     end resolves it to an image.
+  - `current`: the raid `PveCatalogue.currentRaid()` picks (`currentRaidOf`), so the
+    same one every route takes when no raid is asked. One raid at most.
+  - `rerelease`: a season re-release (`originalNameOf` with `rereleasePrefixes`: Fated,
+    Awakened); `originalSlug` its original's slug, null when the original is not
+    catalogued and on every other raid. Six today, all with their originals.
 - **503** only when the list is missing from Redis and Mongo cannot be read.
 
 ### PvE Mythic+ runs
@@ -1752,10 +1789,20 @@ collections whole, and the season names of the two archives.
   - False for the live season (nothing is archived until it ends), so the dropdown is the
     current season plus those with `hasArchivedData`.
   - Two `distinct('season')` reads over season-led indexes: 7 keys, no documents, 1–4 ms.
-- **Size and cache.** ~135 KB before compression, ~15 KB as brotli, ~30 ms uncached. The
-  whole answer is one Redis value, `ss:cache:pve:mplus-season-list:v2`, filled on demand and
-  kept for `MPLUS_SEASONS_CACHE_TTL_SECONDS` (1 h), since a live season's cutoffs move
-  every M+ pass.
+- **`scoreColors`** per season: Raider.io's `mythic-plus/score-tiers?season=`
+  (`RAIDERIO_PATH_MPLUS_SCORE_TIERS`), `[{ score, color }]` highest first, 108–286 steps; a
+  score takes the colour of the first step at or below it. Every catalogued season has
+  them (Legion 7.2.0 the oldest). Null where Raider.io has none or fails.
+  - Added only on `GET /pve/mplus-seasons` (`MplusSeasonsService.list`), never on the
+    boards' reads (`seasons`, `dungeon`), which never ask Raider.io.
+  - One Redis value per season, `pve:mplus-score-colors:<slug>`: a day for a running
+    season, 30 days for a finished one, an hour after a failure (answered null). A cold
+    cache costs one Raider.io request per season (21 today), ~750 ms.
+- **Size and cache.** ~347 KB before compression (~237 KB without the colours), ~58 KB
+  gzip, ~36 KB brotli. The answer less the colours is one Redis value,
+  `ss:cache:pve:mplus-season-list:v3`, filled on demand and kept for
+  `MPLUS_SEASONS_CACHE_TTL_SECONDS` (1 h), since a live season's cutoffs move every M+
+  pass.
   - The key is deliberately not `pve:mplus-seasons`: that is `PveCatalogue`'s slim season
     list. The two once shared it, and each then served the other's shape. The test now
     fills the catalogue's key first, to keep it so.
@@ -1925,6 +1972,12 @@ JSON. Rankwarden's news job reads the tracker feed every few hours into `forum_p
     `FORUM_BASE_URL`), `postsCount`, `author`, `categoryId`, `postType`, `createdAt`.
   - `createdAt` is null for documents Rankwarden stored before it kept the date (all of the
     dev DB on 2026-12-05); its next run fills them in.
+- **`GET /news/categories`**: every forum category, in the forum's order (`position`):
+  `{ id, name, slug, parentId, color, textColor, position }`, colours as `#0088cc`
+  (null when the forum gives none). From `<FORUM_BASE_URL>/site.json` (~450 KB, 214
+  categories; answer ~30 KB), cached a day across replicas
+  (`news:forum-categories`). 502 when the forum fails. For naming and colouring a
+  post's `categoryId`.
 - **`GET /news/forum-post?id=`**: one post in full. Only a post in `forum_posts`: anything
   else is a 404 without asking the forum, so this is not a proxy for the whole forum.
   - `ForumApi` reads `<FORUM_BASE_URL>/posts/<id>.json`: public, no key, no budget. The
@@ -2272,7 +2325,7 @@ Each endpoint has one integration file:
 | `/pve/character` | `test/pve-character.spec.ts` |
 | `/pve/guild` | `test/guild.spec.ts` |
 | `/pvp/favorites`, `/pve/favorites` | `test/favorites.spec.ts` |
-| Spec table and `SpecsJob`; `/classes-and-specs`, `/races`, `/expansions` | `test/specs.spec.ts`, `src/pvp/specs.spec.ts` |
+| Spec table and `SpecsJob`; `/classes-and-specs`, `/races`, `/expansions`, `/pvp/tiers`; hero tree cleanup, expansion corrections | `test/specs.spec.ts`, `src/pvp/specs.spec.ts` |
 | PvE catalogue | `test/pve-catalogue.spec.ts`, `test/season-rollover.spec.ts` (Mythic+ and PvP rollovers, the current raid) |
 | Boss icons job and store | `test/boss-icons.spec.ts`, `src/pve/boss-icons/boss-icons.matcher.spec.ts` |
 | `/pve/raids`, `/pve/raid`, `/pve/bosses` | `test/pve-raids.spec.ts`, `test/pve-raid.spec.ts`, `test/pve-bosses.spec.ts` |
@@ -2283,7 +2336,7 @@ Each endpoint has one integration file:
 | `/pve/spec-representation` | `test/pve-spec-representation.spec.ts` |
 | `/pve/tier-list` | `test/pve-tier-list.spec.ts` |
 | `/pve/mplus-cutoffs` | `test/pve-mplus-cutoffs.spec.ts` |
-| `/news/forum-posts`, `/news/forum-post` | `test/news.spec.ts` |
+| `/news/forum-posts`, `/news/forum-post`, `/news/categories` | `test/news.spec.ts` |
 | `/pvp/season-rewards`, `/pve/season-rewards` | `test/season-rewards.spec.ts` |
 | `/twitch/streams` | `test/twitch.spec.ts` |
 
@@ -2319,7 +2372,7 @@ Raider.io quota); **S** marks a write to Rankwarden through its sync endpoint.
 | `/me/characters` (anonymous token) | 403, `WWW-Authenticate: Bearer error="insufficient_scope"` |
 | `/search/suggestions?type=pvp&q=pe` | 200, `characters` ≤ 100, `guilds` `[]` |
 | `/search/suggestions?type=pve&q=ec` | 200, `characters` and `guilds` |
-| `/pvp/seasons` | 200, 16 seasons (42 → 27), 42 `current` with four regions, `endsAt: null` |
+| `/pvp/seasons` | 200, 16 seasons (42 → 27), 42 `current` with four regions, `endsAt: null`, 42 `brackets` all five |
 | `/pvp/leaderboard?region=us&seasonId=42&bracket=3v3&pageSize=3` | 200, `current: true`, 3 entries, ratings non-increasing |
 | `/pvp/leaderboard?region=world&seasonId=42&bracket=3v3` | 200, `cutoff: null`, `regionCutoffs`, each entry has `region` |
 | `/pvp/leaderboard?region=us&seasonId=42&bracket=shuffle-mage-fire` | 200, every entry's `bracket` is `shuffle-mage-fire` |
@@ -2333,10 +2386,10 @@ Raider.io quota); **S** marks a write to Rankwarden through its sync endpoint.
 | `/pve/character?region=us&realmSlug=illidan&characterName=Bondd` | 200 **U S**; `previousMythicScore` key present; Rankwarden logs "Synced Mythic+ us/illidan/bondd" |
 | `/pve/character?region=us&realmSlug=illidan&characterName=Bondd&mplusSeasonScore=season-mn-2` | 200 **U**, `mythicPlusScores` only: no run lists, no `previousMythicScore` |
 | `/pve/guild?region=eu&realmSlug=tarren-mill&guildName=Echo` | 200 **U**, `members` of ranks 0 and 1 only |
-| `/pve/raids` | 200, 31 raids, `ends` null for open raids |
+| `/pve/raids` | 200, 32 raids, `ends` null for open raids, one `current`, six `rerelease` |
 | `/pve/raid?raidSlug=current` | 200, `difficulty` `mythic`, ≤ 100 guilds |
 | `/pve/bosses?raidSlug=current&top=3` | 200, one `difficulty` for the whole answer, ≤ 3 rankings per boss |
-| `/pve/mplus-seasons` | 200, 21 seasons, `affixes` non-empty |
+| `/pve/mplus-seasons` | 200, 21 seasons, `affixes` non-empty, `scoreColors` on each |
 | `/pve/mplus-leaderboard?region=world&pageSize=5` | 200, `current: true`, scores non-increasing, `isFullyCovered` on each entry |
 | `/pve/mplus-leaderboard?subRole=melee&pageSize=5` | 200, `subRole: 'melee'`, every `profile.specId` a melee spec (81,004 on world) |
 | `/pvp/leaderboard?region=us&seasonId=42&bracket=shuffle&role=healer` | 200, `role: 'healer'`, `cutoff: null`, every entry's `bracket` a healer ladder |

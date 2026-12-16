@@ -300,6 +300,17 @@ export const envSchema = z.object({
   BLIZZARD_PATH_JOURNAL_INSTANCE: pathTemplate('data/wow/journal-instance/{instanceId}', [
     'instanceId',
   ]),
+  /** Class and spec icons, for `GET /classes-and-specs` (`SpecsJob`). */
+  BLIZZARD_PATH_PLAYABLE_CLASS_MEDIA: pathTemplate('data/wow/media/playable-class/{classId}', [
+    'classId',
+  ]),
+  BLIZZARD_PATH_PLAYABLE_SPECIALIZATION_MEDIA: pathTemplate(
+    'data/wow/media/playable-specialization/{specializationId}',
+    ['specializationId'],
+  ),
+  /** The rated PvP tiers and their rating bands, for `GET /pvp/tiers` (`SpecsJob`). */
+  BLIZZARD_PATH_PVP_TIERS: pathTemplate('data/wow/pvp-tier/index', []),
+  BLIZZARD_PATH_PVP_TIER: pathTemplate('data/wow/pvp-tier/{pvpTierId}', ['pvpTierId']),
   // Achievements, for the raid bosses' icons (`BossIconsJob`): each boss's icon
   // is its "Mythic: <boss>" achievement's.
   BLIZZARD_PATH_ACHIEVEMENTS: pathTemplate('data/wow/achievement/index', []),
@@ -330,6 +341,8 @@ export const envSchema = z.object({
   RAIDERIO_PATH_GUILD_BOSS_KILL: pathTemplate('guilds/boss-kill'),
   RAIDERIO_PATH_MPLUS_RUN_DETAILS: pathTemplate('mythic-plus/run-details'),
   RAIDERIO_PATH_MPLUS_CUTOFF_ANALYSIS: pathTemplate('mythic-plus/cutoff-analysis/summary'),
+  /** Each season's score colours, for `GET /pve/mplus-seasons`. */
+  RAIDERIO_PATH_MPLUS_SCORE_TIERS: pathTemplate('mythic-plus/score-tiers'),
   RAIDERIO_REQUEST_TIMEOUT_MS: positiveInt(10_000),
   RAIDERIO_RETRY_LIMIT: nonNegativeInt(1),
   RAIDERIO_MINUTE_LIMIT: positiveInt(1_000),

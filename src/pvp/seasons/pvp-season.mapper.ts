@@ -5,6 +5,7 @@ import type {
   SeasonStateDocument,
 } from '../entities/season.entity.js';
 import {
+  BRACKET_FAMILIES,
   CORE_BRACKETS,
   SPEC_FAMILIES,
   type CoreBracket,
@@ -133,6 +134,8 @@ export function seasonFrom(
     current: flags.current,
     final: flags.final,
     rewardsFetchedAt: isoOrNull(source.rewardsFetchedAt),
+    // Filled from the ladders (`PvpSeasonsService`): the season documents do not say.
+    brackets: [],
     cutoffs,
     specCutoffs,
   };
@@ -201,17 +204,20 @@ export function listOf(seasons: readonly PvpSeason[]): PvpSeasonsResponse {
   for (const season of ordered) {
     let entry = byId.get(season.seasonId);
     if (!entry) {
-      entry = { seasonId: season.seasonId, name: null, current: false, regions: {} };
+      entry = { seasonId: season.seasonId, name: null, current: false, brackets: [], regions: {} };
       byId.set(season.seasonId, entry);
     }
     entry.name ??= season.name;
     entry.current ||= season.current;
+    const brackets = new Set([...entry.brackets, ...season.brackets]);
+    entry.brackets = BRACKET_FAMILIES.filter((family) => brackets.has(family));
     entry.regions[season.region] = {
       startsAt: season.startsAt,
       endsAt: season.endsAt,
       current: season.current,
       final: season.final,
       rewardsFetchedAt: season.rewardsFetchedAt,
+      brackets: season.brackets,
       cutoffs: { '3v3': season.cutoffs['3v3'], rbg: season.cutoffs.rbg },
     };
   }

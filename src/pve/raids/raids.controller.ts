@@ -11,11 +11,43 @@ import {
 
 import { describeError } from '../../common/utils/errors.js';
 import { BEARER_AUTH } from '../../docs/swagger.js';
-import { PveCatalogue, type CatalogueRaid } from '../../seasons/pve-catalogue.service.js';
+import {
+  currentRaidOf,
+  PveCatalogue,
+  type CatalogueRaid,
+} from '../../seasons/pve-catalogue.service.js';
+import { originalNameOf, rereleasePrefixes } from '../../seasons/rereleases.js';
+
+export interface RaidsResponseRaid extends CatalogueRaid {
+  /** The raid in progress, as every route takes it when no raid is asked: one raid at most. */
+  current: boolean;
+  /** A season re-release of an older raid ("Fated Castle Nathria"). */
+  rerelease: boolean;
+  /** The re-release's original raid (`castle-nathria`); null on others, and when it is not catalogued. */
+  originalSlug: string | null;
+}
 
 export interface RaidsResponse {
   /** Newest expansion first, then the latest to open within it. */
-  raids: CatalogueRaid[];
+  raids: RaidsResponseRaid[];
+}
+
+/** `raids` with which is current and which are re-releases of which. */
+export function describeRaids(raids: readonly CatalogueRaid[], now: number): RaidsResponseRaid[] {
+  const current = currentRaidOf(raids, now);
+  const prefixes = rereleasePrefixes(raids.map((raid) => raid.name));
+  const slugByName = new Map(raids.map((raid) => [raid.name.toLowerCase(), raid.slug]));
+
+  return raids.map((raid) => {
+    const original = originalNameOf(raid.name, prefixes);
+    const rerelease = original !== raid.name;
+    return {
+      ...raid,
+      current: raid.slug === current?.slug,
+      rerelease,
+      originalSlug: rerelease ? (slugByName.get(original.toLowerCase()) ?? null) : null,
+    };
+  });
 }
 
 const EXAMPLE: RaidsResponse = {
@@ -26,6 +58,9 @@ const EXAMPLE: RaidsResponse = {
       shortName: 'UOK',
       expansionId: 11,
       icon: 'inv_1215_raid_achievement_kithix',
+      current: true,
+      rerelease: false,
+      originalSlug: null,
       starts: {
         us: '2026-10-13T15:00:00.000Z',
         eu: '2026-10-14T04:00:00.000Z',
@@ -49,6 +84,9 @@ const EXAMPLE: RaidsResponse = {
       shortName: 'NP',
       expansionId: 10,
       icon: 'inv_achievement_raid_nerubarpalace',
+      current: false,
+      rerelease: false,
+      originalSlug: null,
       starts: { us: '2024-09-10T15:00:00.000Z', eu: '2024-09-11T04:00:00.000Z' },
       ends: { us: '2025-02-25T15:00:00.000Z', eu: '2025-02-26T04:00:00.000Z' },
       encounters: [
@@ -88,6 +126,10 @@ export class RaidsController {
       'region. Newest expansion first, then the latest to open within it. `ends` is null ' +
       'for a region where the raid is still open. `icon` is as Raider.io names it — an icon ' +
       'name or, on some raids, a numeric file id — and null before Battle for Azeroth. ' +
+      '`current` marks the raid in progress, the one every route takes when none is asked ' +
+      '(of the current expansion’s raids open now, the one with the most bosses). ' +
+      '`rerelease` marks a season re-release (Fated, Awakened), `originalSlug` its ' +
+      'original raid (null when that is not catalogued). ' +
       'Served from Redis, shared by every replica and read from Rankwarden when missing; ' +
       'up to a day behind it.',
   })
@@ -97,7 +139,7 @@ export class RaidsController {
   })
   async raids(): Promise<RaidsResponse> {
     try {
-      return { raids: await this.catalogue.raids() };
+      return { raids: describeRaids(await this.catalogue.raids(), Date.now()) };
     } catch (error) {
       // Only when the list is missing from Redis and Mongo could not be read.
       this.logger.warn(`Raids not served, none cached and none read: ${describeError(error)}`);

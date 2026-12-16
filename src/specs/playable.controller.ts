@@ -18,9 +18,11 @@ import { playableQuerySchema, type PlayableQuery } from './dto/locale-query.dto.
 import {
   classesAndSpecs,
   expansions,
+  pvpTiers,
   races,
   type ClassesAndSpecsResponse,
   type ExpansionsResponse,
+  type PvpTiersResponse,
   type RacesResponse,
 } from './playable-data.js';
 
@@ -32,6 +34,8 @@ const CLASSES_EXAMPLE: ClassesAndSpecsResponse = {
       id: 3,
       slug: 'hunter',
       name: 'Hunter',
+      color: '#AAD372',
+      iconUrl: 'https://render.worldofwarcraft.com/us/icons/56/classicon_hunter.jpg',
       specs: [
         {
           id: 253,
@@ -39,6 +43,8 @@ const CLASSES_EXAMPLE: ClassesAndSpecsResponse = {
           name: 'Beast Mastery',
           role: SpecRole.Dps,
           subRole: SpecSubRole.Ranged,
+          iconUrl:
+            'https://render.worldofwarcraft.com/us/icons/56/ability_hunter_bestialdiscipline.jpg',
           heroTalents: [
             { id: 43, name: 'Pack Leader' },
             { id: 44, name: 'Dark Ranger' },
@@ -79,12 +85,35 @@ const EXPANSIONS_EXAMPLE: ExpansionsResponse = {
   ],
 };
 
+const tierExample = (id: number, name: string, minRating: number, maxRating: number | null) => ({
+  id,
+  name,
+  minRating,
+  maxRating,
+});
+
+const PVP_TIERS_EXAMPLE: PvpTiersResponse = {
+  locale: 'en_US',
+  builtAt: '2026-12-16T10:00:00.000Z',
+  brackets: {
+    '2v2': [],
+    '3v3': [
+      tierExample(10, 'Unranked', 0, 1000),
+      tierExample(11, 'Combatant I', 975, 1200),
+      tierExample(18, 'Elite', 2275, null),
+    ],
+    rbg: [],
+    shuffle: [],
+    blitz: [],
+  },
+};
+
 const NOT_READ =
   'Not read from Blizzard yet (the first daily pass is still running); retry shortly.';
 
 /**
  * The game's lists, live from Blizzard (`SpecsJob`): classes with their specs
- * and hero talent trees, races, and expansions. Served from memory.
+ * and hero talent trees, races, expansions and rated PvP tiers. Served from memory.
  */
 @ApiTags('game')
 @ApiBearerAuth(BEARER_AUTH)
@@ -99,10 +128,12 @@ export class PlayableController {
     summary: 'Every class, its playable specs and each spec’s hero talent trees',
     description:
       'Exactly the classes and specs the filters accept (`class`, `spec`, `role`), from ' +
-      "Blizzard's lists, read daily. Each spec has its role, its sub-role (melee or ranged " +
-      'for damage specs spirit-link lists, else null) and its hero talent trees. Classes and ' +
-      'specs are by slug; hero trees by id. `builtAt` is null, and every `heroTalents` empty, ' +
-      'before the first read from Blizzard: the names are then English.',
+      "Blizzard's lists, read daily. Each class has its colour (`#C41E3A`, as the game " +
+      'draws class names; null for a class added since) and icon; each spec its role, its ' +
+      'sub-role (melee or ranged for damage specs spirit-link lists, else null), icon and ' +
+      'hero talent trees: the two a player can take, by id, as characters carry them. ' +
+      'Classes and specs are by slug. `builtAt` is null, every `iconUrl` null and every ' +
+      '`heroTalents` empty before the first read from Blizzard: the names are then English.',
   })
   @ApiZodQuery(playableQuerySchema)
   @ApiOkResponse({ description: 'The classes.', schema: { example: CLASSES_EXAMPLE } })
@@ -141,7 +172,8 @@ export class PlayableController {
     description:
       '`id` is Blizzard’s expansion number, as `expansionId` on raids, Mythic+ seasons and ' +
       'season rewards: 0 Classic … 11 Midnight. `journalId` is the encounter journal’s id ' +
-      'for it.',
+      'for it. Names are Blizzard’s own: European languages, Russian included, keep the ' +
+      'English titles, as the game does.',
   })
   @ApiZodQuery(playableQuerySchema)
   @ApiOkResponse({ description: 'The expansions.', schema: { example: EXPANSIONS_EXAMPLE } })
@@ -150,6 +182,26 @@ export class PlayableController {
     @Query(new ZodValidationPipe(playableQuerySchema, 'expansions query')) query: PlayableQuery,
   ): ExpansionsResponse {
     const answer = expansions(query.locale);
+    if (!answer) throw new ServiceUnavailableException(NOT_READ);
+    return answer;
+  }
+
+  /** `GET /pvp/tiers?locale=de_DE` */
+  @Get('pvp/tiers')
+  @ApiOperation({
+    summary: 'The rated PvP tiers of each ladder family, with their rating bands',
+    description:
+      'Unranked, Combatant I … Elite, per family (`2v2`, `3v3`, `rbg`, `shuffle`, `blitz`), ' +
+      'lowest first. Neighbouring bands overlap by 25, as Blizzard lists them. `maxRating` ' +
+      'is null for the top tier.',
+  })
+  @ApiZodQuery(playableQuerySchema)
+  @ApiOkResponse({ description: 'The tiers.', schema: { example: PVP_TIERS_EXAMPLE } })
+  @ApiServiceUnavailableResponse({ description: NOT_READ })
+  pvpTiers(
+    @Query(new ZodValidationPipe(playableQuerySchema, 'PvP tiers query')) query: PlayableQuery,
+  ): PvpTiersResponse {
+    const answer = pvpTiers(query.locale);
     if (!answer) throw new ServiceUnavailableException(NOT_READ);
     return answer;
   }

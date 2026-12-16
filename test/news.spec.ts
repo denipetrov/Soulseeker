@@ -2,6 +2,7 @@ import type { Db } from 'mongodb';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { RedisService } from '../src/redis/redis.service.js';
+import { FORUM_CATEGORIES_CACHE_KEY } from '../src/news/news.service.js';
 import {
   anonymousTokens,
   bootTestApp,
@@ -231,5 +232,92 @@ describe('GET /news/forum-post', () => {
 
     expect(status).toBe(400);
     expect(JSON.stringify(body)).toContain('is required');
+  });
+});
+
+describe('GET /news/categories', () => {
+  const SITE = {
+    default_locale: 'en',
+    categories: [
+      {
+        id: 171,
+        name: 'Blizzard Tracker',
+        slug: 'blizzard-tracker',
+        color: '0088CC',
+        text_color: 'FFFFFF',
+        position: 3,
+        description_text: 'Posts by Blizzard.',
+      },
+      { id: 5, name: 'General', slug: 'general', color: '25AAE2', text_color: 'FFF', position: 1 },
+      {
+        id: 40,
+        name: 'Arena',
+        slug: 'arena',
+        color: '',
+        text_color: null,
+        position: 2,
+        parent_category_id: 5,
+      },
+    ],
+  };
+
+  it("lists the forum's categories in its order, with parents and colours, a day in Redis", async () => {
+    app.upstream.route((request) =>
+      request.path === '/forum/site.json' ? { status: 200, body: SITE } : undefined,
+    );
+
+    const { status, body } = await get('/news/categories');
+
+    expect(status).toBe(200);
+    expect(body).toEqual({
+      categories: [
+        {
+          id: 5,
+          name: 'General',
+          slug: 'general',
+          parentId: null,
+          color: '#25aae2',
+          textColor: '#fff',
+          position: 1,
+        },
+        {
+          id: 40,
+          name: 'Arena',
+          slug: 'arena',
+          parentId: 5,
+          color: null,
+          textColor: null,
+          position: 2,
+        },
+        {
+          id: 171,
+          name: 'Blizzard Tracker',
+          slug: 'blizzard-tracker',
+          parentId: null,
+          color: '#0088cc',
+          textColor: '#ffffff',
+          position: 3,
+        },
+      ],
+    });
+
+    expect((await get('/news/categories')).status).toBe(200);
+    expect(requests()).toHaveLength(1);
+    const redis = app.app.get(RedisService);
+    expect(await redis.client.ttl(redis.key('cache', FORUM_CATEGORIES_CACHE_KEY))).toBeGreaterThan(
+      86_000,
+    );
+  });
+
+  it('is a 502 when the forum fails', async () => {
+    app.upstream.route((request) =>
+      request.path === '/forum/site.json' ? { status: 500, body: {} } : undefined,
+    );
+
+    expect((await get('/news/categories')).status).toBe(502);
+  });
+
+  it('needs an access token', async () => {
+    expect((await fetch(`${app.url}/news/categories`)).status).toBe(401);
   });
 });
