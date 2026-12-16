@@ -307,11 +307,7 @@ export class PveCatalogue {
    * until it starts. With none started anywhere, the newest expansion's.
    */
   async currentExpansionRaids(now = Date.now()): Promise<CatalogueRaid[]> {
-    const raids = await this.raids();
-    const started = raids.filter((raid) => hasStarted(raid, now));
-    const newest = Math.max(...(started.length > 0 ? started : raids).map((r) => r.expansionId));
-
-    return raids.filter((raid) => raid.expansionId === newest);
+    return currentExpansionRaidsOf(await this.raids(), now);
   }
 
   /**
@@ -423,4 +419,19 @@ export class PveCatalogue {
           .find((score): score is number => typeof score === 'number' && score > 0) ?? null,
     }));
   }
+}
+
+/**
+ * Of `raids` (the catalogue's), those of the newest expansion with one already
+ * open or past; with none started anywhere, the newest expansion's. What
+ * `PveCatalogue.currentExpansionRaids` answers, for a caller holding the list.
+ */
+export function currentExpansionRaidsOf<T extends CatalogueRaid>(
+  raids: readonly T[],
+  now: number,
+): T[] {
+  const started = raids.filter((raid) => hasStarted(raid, now));
+  const newest = Math.max(...(started.length > 0 ? started : raids).map((r) => r.expansionId));
+
+  return raids.filter((raid) => raid.expansionId === newest);
 }

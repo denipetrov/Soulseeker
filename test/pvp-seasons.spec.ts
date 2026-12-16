@@ -92,6 +92,17 @@ async function ttlOf(key: string): Promise<number> {
   }
 }
 
+/** Drops one of this service's keys, as its TTL would. */
+async function deleteKey(key: string): Promise<void> {
+  const client = createClient({ url: testRedisUrl() });
+  await client.connect();
+  try {
+    await client.del(`${app.redisPrefix}cache:${key}`);
+  } finally {
+    await client.close();
+  }
+}
+
 beforeAll(async () => {
   app = await bootTestApp();
   ({ db, drop } = await openTestDatabase(app.dbName));
@@ -156,6 +167,28 @@ describe('PvpSeasonsService', () => {
 
     await resetRedis(app);
     expect((await seasons.cutoff('eu', 42, '3v3'))?.rating).toBe(2900);
+  });
+
+  it("reads several regions' live seasons and a region's seasons at once", async () => {
+    expect(
+      (await seasons.currentSeasonsOf(['eu', 'us', 'eu'])).map((s) => s?.seasonId ?? null),
+    ).toEqual([42, null, 42]);
+    expect((await seasons.regionSeasons('eu')).map((s) => s.seasonId)).toEqual([42, 41]);
+    expect(await seasons.regionSeasons('kr')).toEqual([]);
+  });
+
+  it('reloads every season when one of them has expired, keeping the ones still cached', async () => {
+    await seasons.regionSeasons('eu');
+    await db
+      .collection('season_state')
+      .updateOne({ region: 'eu' }, { $set: { 'rewards.0.ratingCutoff': 2900 } });
+    await deleteKey('pvp:season:eu:41');
+
+    const [live, archived] = await seasons.regionSeasons('eu');
+    // 42 was still cached; 41 came back from the reload.
+    expect(live?.cutoffs['3v3']?.rating).toBe(2858);
+    expect(archived).toMatchObject({ seasonId: 41 });
+    expect(await ttlOf('pvp:season:eu:41')).toBeGreaterThan(3590);
   });
 
   it('answers null for 2v2, which awards no title', async () => {

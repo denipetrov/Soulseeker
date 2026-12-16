@@ -177,6 +177,11 @@ replicas at once cost twice the budget and was synced to Rankwarden twice, which
   more than a duplicate read.
 - **Not shared:** the guild's full roster is never cached, so it has nothing to peek. It
   keeps the per-process `SingleFlight`.
+- **Reads started early.** Independent reads of one answer run together; one whose failure
+  must not overtake a 400 or 404 is started with `startEarly` (`src/common/utils/`) and
+  awaited where it was awaited before, so the error order is unchanged. The PvE character
+  page reads the catalogue (raids with icons, Mythic+ seasons) once per answer and passes
+  it down; the guild page reads Rankwarden's ids for the guild once, alongside Raider.io.
 - **Edge left open:** one new PvP character asked in two languages at once on two replicas
   takes two flights (`core+locale:en_US` and `core+locale:de_DE`), and so two syncs.
 - Tests: `test/pvp-character.spec.ts`, "asked twice at once on one replica" and "asked on
@@ -378,6 +383,10 @@ detail and the cutoff of the ladder it shows, and what `GET /pvp/seasons` lists.
 - **Methods.**
   - `season(region, id)`, `currentSeason(region)`, `seasons(region)` (newest first, no
     cutoffs).
+  - Batched, one index read and one `MGET`: `currentSeasonsOf(regions)` (the world boards:
+    cutoffs, tier list, hero talents) and `regionSeasons(region)`, every season with its
+    cutoffs (the PvP character page's history). A season gone from Redis reloads them all,
+    as `season` does.
   - `cutoff(region, id, bracket)`, by the ladder name: `3v3`, `rbg`, `shuffle-mage-fire`.
 - **Where the data comes from.** Rankwarden's `season_state` (the live season, with its
   moving `rewards`) and `archive_seasons` (finished seasons, with final `rewards`), less
@@ -1937,7 +1946,10 @@ out of every answer, and changes the list only through Rankwarden.
 - **`HiddenList`** (`src/hidden/hidden-list.service.ts`, global module):
   - `current()` gives a `HiddenSet`: player keys `region/realmslug/nfc-lowercased-name`
     (Rankwarden's `mplusCharacterKey`, see `hiddenCharacterKey`) and guild ids. It is cached
-    in Redis (`hidden:list`, `HIDDEN_LIST_TTL_SECONDS`, 60 s).
+    in Redis (`hidden:list`, `HIDDEN_LIST_TTL_SECONDS`, 60 s). Callers asking while a read
+    is in flight share it (a world board asks once per region); a finished read is never
+    reused, and `invalidate()` stops sharing one begun before it. `pvpCharacterIds()` is
+    shared the same way.
   - `pvpCharacterIds()` maps hidden players to Blizzard character ids. It reads `characters`
     through `character_search` by folded name, then matches the exact key, as Rankwarden
     does. The ids are stable across seasons, so they filter live ladders and the archive

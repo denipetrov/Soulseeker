@@ -12,6 +12,7 @@ import { BudgetSpentException } from '../../common/quota/budget-spent.exception.
 import { budgetErrorOf } from '../../common/quota/request-budget.js';
 import { describeError } from '../../common/utils/errors.js';
 import { SingleFlight } from '../../common/utils/single-flight.js';
+import { startEarly } from '../../common/utils/start-early.js';
 import type { Env } from '../../config/env.schema.js';
 import { RaiderIoGuildApi } from '../../raiderio/guild.api.js';
 import { anonymizeRaiderIoRoster, isHiddenMember } from '../../hidden/anonymize.js';
@@ -96,13 +97,26 @@ export class GuildService {
   }
 
   async guild(query: GuildQuery): Promise<GuildResponse> {
+    const hiddenRead = startEarly(this.hidden.current());
     await this.assertKnownSlugs(query);
+    const hidden = await hiddenRead;
 
-    const hidden = await this.hidden.current();
+    // The guild's ids in Rankwarden, read once, alongside the cache or Raider.io:
+    // for the hidden-guild check, and for every widget but the full roster.
+    const ids =
+      hidden.guilds.size > 0 || !query.showFullRoster
+        ? startEarly(this.boards.guildIds(query))
+        : null;
+
     // A hidden guild is not there: the same 404, before the cache or Raider.io.
-    if (await this.isHiddenGuild(query, hidden)) throw new NotFoundException('No such guild');
+    // Guilds are hidden by Raider.io id, which a request by name only meets in
+    // Rankwarden's `guilds`: one it never stored cannot be told hidden, and
+    // Rankwarden only hides guilds it has stored ids for.
+    if (hidden.guilds.size > 0 && (await ids!).some((id) => hidden.isGuildHidden(id))) {
+      throw new NotFoundException('No such guild');
+    }
 
-    return this.withoutHiddenPlayers(await this.answer(query), hidden, query.region);
+    return this.withoutHiddenPlayers(await this.answer(query, ids), hidden, query.region);
   }
 
   /**
@@ -129,35 +143,24 @@ export class GuildService {
     return response;
   }
 
-  /**
-   * Whether Rankwarden's `guilds` holds this guild under a hidden id. Guilds
-   * are hidden by Raider.io id, which a request by name only meets here: one
-   * Rankwarden has never stored cannot be told hidden, and Rankwarden only
-   * hides guilds it has stored ids for.
-   */
-  private async isHiddenGuild(query: GuildQuery, hidden: HiddenSet): Promise<boolean> {
-    if (hidden.guilds.size === 0) return false;
-
-    return (await this.boards.guildIds(query)).some((id) => hidden.isGuildHidden(id));
-  }
-
-  private async answer(query: GuildQuery): Promise<GuildResponse> {
+  private async answer(query: GuildQuery, ids: Promise<number[]> | null): Promise<GuildResponse> {
     const id = `${query.region}:${query.realmSlug}:${query.guildName}`;
     const label = `${query.region}/${query.realmSlug}/${query.guildName}`;
 
     if (query.showFullRoster) return this.roster(query, id, label);
 
+    const guildIds = ids ?? this.boards.guildIds(query);
     const forced =
       query.forceRefresh && (await this.cooldown.claim(`guild:${id}`, this.cooldownSeconds));
 
     if (query.raidEncounters && query.boss) {
-      return this.bossKill(query, id, label, forced, query.raidEncounters, query.boss);
+      return this.bossKill(query, id, label, forced, query.raidEncounters, query.boss, guildIds);
     }
     if (query.raidEncounters) {
-      return this.raidEncounters(query, id, label, forced, query.raidEncounters);
+      return this.raidEncounters(query, id, label, forced, query.raidEncounters, guildIds);
     }
 
-    return this.summary(query, id, label, forced);
+    return this.summary(query, id, label, forced, guildIds);
   }
 
   private async summary(
@@ -165,6 +168,7 @@ export class GuildService {
     id: string,
     label: string,
     forced: boolean,
+    guildIds: Promise<number[]>,
   ): Promise<GuildSummaryResponse> {
     const { part, stale } = await this.served<SummaryPart>(
       `guild:${id}:summary`,
@@ -181,7 +185,7 @@ export class GuildService {
         return payload && summaryPartOf(payload, new Date());
       },
     );
-    const [guildId = null] = await this.boards.guildIds(query);
+    const [guildId = null] = await guildIds;
 
     return {
       region: query.region,
@@ -202,6 +206,7 @@ export class GuildService {
     label: string,
     forced: boolean,
     raid: string,
+    guildIds: Promise<number[]>,
   ): Promise<GuildRaidEncountersResponse> {
     const difficulty = query.difficulty!;
     const { part, stale } = await this.served<RaidEncountersPart>(
@@ -221,9 +226,7 @@ export class GuildService {
     );
 
     const [ranks, icons] = await Promise.all([
-      this.boards
-        .guildIds(query)
-        .then((ids) => this.boards.bossRanks(raid, difficulty, query.region, ids)),
+      guildIds.then((ids) => this.boards.bossRanks(raid, difficulty, query.region, ids)),
       this.bossIcons.all(),
     ]);
 
@@ -251,6 +254,7 @@ export class GuildService {
     forced: boolean,
     raid: string,
     boss: string,
+    guildIds: Promise<number[]>,
   ): Promise<GuildBossKillResponse> {
     const difficulty: RaidDifficulty = query.difficulty!;
     const { part, stale } = await this.served<BossKillPart>(
@@ -273,13 +277,7 @@ export class GuildService {
     );
 
     const pulls = part.kill
-      ? await this.boards.pulls(
-          raid,
-          boss,
-          difficulty,
-          query.region,
-          await this.boards.guildIds(query),
-        )
+      ? await this.boards.pulls(raid, boss, difficulty, query.region, await guildIds)
       : null;
 
     return {

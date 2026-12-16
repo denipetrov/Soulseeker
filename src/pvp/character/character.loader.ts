@@ -105,12 +105,7 @@ export class CharacterLoader {
   }
 
   /** Every season Rankwarden knows in the region, with its titles' achievement ids. */
-  private async seasonsOf(region: Region): Promise<PvpSeason[]> {
-    const summaries = await this.seasons.seasons(region);
-    const seasons = await Promise.all(
-      summaries.map((summary) => this.seasons.season(region, summary.seasonId)),
-    );
-
-    return seasons.filter((season): season is PvpSeason => season !== null);
+  private seasonsOf(region: Region): Promise<PvpSeason[]> {
+    return this.seasons.regionSeasons(region);
   }
 }

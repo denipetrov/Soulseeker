@@ -109,18 +109,23 @@ export class NewsService {
   }
 
   async post(query: ForumPostQuery): Promise<ForumPostResponse> {
-    const stored = await this.mongo
-      .collection<ForumPostDocument>(Collections.ForumPosts)
-      .findOne({ id: query.id }, { projection: PREVIEW_PROJECTION, hint: Indexes.ForumPostId });
+    const key = `news:forum-post:${query.id}`;
+    // The kept body is read alongside the preview; the forum is still asked
+    // only for a post the preview read finds.
+    const [stored, kept] = await Promise.all([
+      this.mongo
+        .collection<ForumPostDocument>(Collections.ForumPosts)
+        .findOne({ id: query.id }, { projection: PREVIEW_PROJECTION, hint: Indexes.ForumPostId }),
+      this.cache.get<ForumPostBody>(key),
+    ]);
 
     if (!stored) throw new NotFoundException({ message: `No news post ${query.id}` });
 
-    const body = await this.cache.getOrLoad(
-      `news:forum-post:${query.id}`,
-      () => this.fetch(query.id),
-      this.postTtlSeconds,
-      { acrossReplicas: true },
-    );
+    const body =
+      kept ??
+      (await this.cache.getOrLoad(key, () => this.fetch(query.id), this.postTtlSeconds, {
+        acrossReplicas: true,
+      }));
 
     if (!body) {
       throw new NotFoundException({ message: `Post ${query.id} is no longer on the forum` });

@@ -12,6 +12,7 @@ import { CURRENT_RAID } from '../bosses/dto/bosses-query.dto.js';
 import { GuildRefs, type GuildRef } from '../shared/guild-refs.service.js';
 import type { RaidQuery } from './dto/raid-query.dto.js';
 import type { RaidRanking, RaidResponse } from './raid.types.js';
+import { startEarly } from '../../common/utils/start-early.js';
 
 const iso = (date: Date | null | undefined): string | null =>
   date ? new Date(date).toISOString() : null;
@@ -59,15 +60,16 @@ export class RaidService {
     }
 
     const key = ['pve:raid', query.region, raid.slug, query.difficulty].join(':');
+    // Hidden guilds off the board as it is served, so a cached board follows the
+    // list at once; the others keep their ranks as Raider.io gave them. The
+    // list is read alongside the board.
+    const hiddenRead = startEarly(this.hidden.current());
     const response = await this.cache.getOrLoad(
       key,
       () => this.load(raid, query),
       this.cacheTtlSeconds,
     );
-
-    // Hidden guilds off the board as it is served, so a cached board follows the
-    // list at once; the others keep their ranks as Raider.io gave them.
-    const hidden = await this.hidden.current();
+    const hidden = await hiddenRead;
     if (hidden.guilds.size === 0) return response!;
 
     return {

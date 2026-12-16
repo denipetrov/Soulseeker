@@ -99,9 +99,9 @@ export class TierListService {
    * on the newest season: at a rollover the others' ladders are another season.
    */
   private async currentSeasons(board: PvpBoard): Promise<PvpSeason[]> {
-    const found = (
-      await Promise.all(regionsOf(board).map((region) => this.seasons.currentSeason(region)))
-    ).filter((season): season is PvpSeason => season !== null);
+    const found = (await this.seasons.currentSeasonsOf(regionsOf(board))).filter(
+      (season): season is PvpSeason => season !== null,
+    );
     const newest = Math.max(...found.map((season) => season.seasonId));
 
     return found.filter((season) => season.seasonId === newest);

@@ -19,6 +19,7 @@ import { RunKind } from '../../common/logging/run-kind.js';
 import { BudgetSpentException } from '../../common/quota/budget-spent.exception.js';
 import { budgetErrorOf } from '../../common/quota/request-budget.js';
 import { describeError } from '../../common/utils/errors.js';
+import { startEarly } from '../../common/utils/start-early.js';
 import type { Env } from '../../config/env.schema.js';
 import { Collections } from '../../database/collections.js';
 import { MongoService } from '../../database/mongo.service.js';
@@ -30,8 +31,13 @@ import { CacheService } from '../../redis/cache.service.js';
 import { RefreshCooldown } from '../../redis/refresh-cooldown.service.js';
 import { SharedFlight, type Flight } from '../../redis/shared-flight.service.js';
 import { CurrentSeasons } from '../../seasons/current-seasons.service.js';
-import { BossIcons } from '../../seasons/boss-icons.store.js';
-import { PveCatalogue } from '../../seasons/pve-catalogue.service.js';
+import { bossIconKey, type BossIconMap } from '../../seasons/boss-icons.store.js';
+import {
+  PveCatalogue,
+  currentExpansionRaidsOf,
+  type CatalogueMplusSeason,
+  type CatalogueRaid,
+} from '../../seasons/pve-catalogue.service.js';
 import {
   bossesPartOf,
   fullFields,
@@ -95,7 +101,6 @@ export class PveCharacterService {
     private readonly hidden: HiddenList,
     private readonly alts: AccountAlts,
     private readonly presence: OtherModePresence,
-    private readonly bossIcons: BossIcons,
     config: ConfigService<Env, true>,
   ) {
     const ttlSeconds = config.get('PVE_CHARACTER_CACHE_TTL_SECONDS', { infer: true });
@@ -107,18 +112,22 @@ export class PveCharacterService {
   async character(query: PveCharacterQuery): Promise<PveCharacterResponse> {
     // A hidden player is not there: the same 404, before the cache, Raider.io,
     // Blizzard or a sync are touched.
+    // The catalogue is read once for the whole answer (the slug check, the
+    // current raids, the seasons and the boss icons), alongside the hidden list.
+    const catalogue = startEarly(this.catalogueOf());
     const hidden = await this.hidden.current();
     if (hidden.isCharacterHidden(query.region, query.realmSlug, query.characterName)) {
       throw new NotFoundException('No such character');
     }
 
-    await this.assertKnownSlugs(query);
+    const known = await catalogue;
+    assertKnownSlugs(query, known);
 
     // Read alongside the page: whether PvP has the character (every answer), and
     // the account and its alts (the whole page).
     const whole = !query.raidProgression && !query.mplusSeasonScore;
     const [page, hasPvPData, account] = await Promise.all([
-      this.page(query),
+      this.page(query, known),
       this.presence.hasPvp(query.region, query.realmSlug, query.characterName),
       whole ? this.account(query) : Promise.resolve(null),
     ]);
@@ -150,7 +159,20 @@ export class PveCharacterService {
     }
   }
 
-  private async page(query: PveCharacterQuery): Promise<PveCharacterResponse> {
+  /** The raids (each boss with its icon) and the Mythic+ seasons, read together. */
+  private async catalogueOf(): Promise<CatalogueSnapshot> {
+    const [raids, mplusSeasons] = await Promise.all([
+      this.catalogue.raids(),
+      this.catalogue.mplusSeasons(),
+    ]);
+
+    return { raids, mplusSeasons };
+  }
+
+  private async page(
+    query: PveCharacterQuery,
+    known: CatalogueSnapshot,
+  ): Promise<PveCharacterResponse> {
     const id = `${query.region}:${query.realmSlug}:${query.characterName}`;
     const keys: Partial<Record<PartName, string>> = {};
     if (query.raidProgression) keys.raid = `pve:character:${id}:raid:${query.raidProgression}`;
@@ -160,7 +182,7 @@ export class PveCharacterService {
     if (!keys.raid && !keys.season) keys.full = `pve:character:${id}:full`;
     const bossesKey = `pve:character:${id}:bosses`;
 
-    const currentRaids = (await this.catalogue.currentExpansionRaids()).map((raid) => raid.slug);
+    const currentRaids = currentExpansionRaidsOf(known.raids, Date.now()).map((raid) => raid.slug);
     const bossRaids = keys.full
       ? currentRaids
       : query.raidProgression
@@ -185,13 +207,13 @@ export class PveCharacterService {
     // Blizzard has no China, and a season-only answer shows no bosses.
     const bosses =
       bossRaids.length > 0 && isRegion(query.region)
-        ? this.bosses(query, bossesKey, cachedBosses, forced)
+        ? this.bosses(query, bossesKey, cachedBosses, forced, known.raids)
         : Promise.resolve(null);
     const extras = async (): Promise<AnswerExtras> => ({
-      mplusSeasons: await this.catalogue.mplusSeasons(),
+      mplusSeasons: known.mplusSeasons,
       bossRaids,
       bosses: await bosses,
-      bossIcons: bossRaids.length > 0 ? await this.bossIcons.all() : {},
+      bossIcons: bossRaids.length > 0 ? bossIconsOf(known.raids) : {},
     });
 
     if (missing.length === 0) {
@@ -317,6 +339,7 @@ export class PveCharacterService {
     key: string,
     cached: BossesPart | null,
     forced: boolean,
+    raids: readonly CatalogueRaid[],
   ): Promise<BossesPart | null> {
     if (!forced && this.isFresh(cached)) return cached;
     if (!isRegion(query.region)) return null;
@@ -327,16 +350,13 @@ export class PveCharacterService {
         key,
         async () => {
           const fetchedAt = new Date();
-          const [payload, raids] = await Promise.all([
-            // English: bosses are matched to the catalogue by name.
-            this.profiles.getRaidEncounters(
-              region,
-              query.realmSlug,
-              query.characterName,
-              DEFAULT_LOCALE,
-            ),
-            this.catalogue.raids(),
-          ]);
+          // English: bosses are matched to the catalogue by name.
+          const payload = await this.profiles.getRaidEncounters(
+            region,
+            query.realmSlug,
+            query.characterName,
+            DEFAULT_LOCALE,
+          );
           const part = bossesPartOf(payload ?? { expansions: [] }, raids, fetchedAt);
           await this.cache.set(key, part, this.keepSeconds);
 
@@ -355,22 +375,6 @@ export class PveCharacterService {
           describeError(error),
       );
       return cached;
-    }
-  }
-
-  /** A raid or season the catalogue does not hold is a 400, not a Raider.io request. */
-  private async assertKnownSlugs(query: PveCharacterQuery): Promise<void> {
-    const issues: { path: string; message: string }[] = [];
-
-    if (query.raidProgression && !(await this.catalogue.raid(query.raidProgression))) {
-      issues.push({ path: 'raidProgression', message: 'is not a known raid' });
-    }
-    if (query.mplusSeasonScore && !(await this.catalogue.mplusSeason(query.mplusSeasonScore))) {
-      issues.push({ path: 'mplusSeasonScore', message: 'is not a known Mythic+ season' });
-    }
-
-    if (issues.length > 0) {
-      throw new BadRequestException({ message: 'Invalid character query', issues });
     }
   }
 
@@ -456,4 +460,41 @@ function previousScoreOf(
   const current = payload.mythic_plus_scores_by_season?.[0]?.season;
 
   return stored && stored.season === current ? stored.score : null;
+}
+
+/** What one answer reads of the catalogue, once. */
+interface CatalogueSnapshot {
+  raids: CatalogueRaid[];
+  mplusSeasons: CatalogueMplusSeason[];
+}
+
+/** A raid or season the catalogue does not hold is a 400, not a Raider.io request. */
+function assertKnownSlugs(query: PveCharacterQuery, known: CatalogueSnapshot): void {
+  const issues: { path: string; message: string }[] = [];
+
+  if (query.raidProgression && !known.raids.some((raid) => raid.slug === query.raidProgression)) {
+    issues.push({ path: 'raidProgression', message: 'is not a known raid' });
+  }
+  if (
+    query.mplusSeasonScore &&
+    !known.mplusSeasons.some((season) => season.slug === query.mplusSeasonScore)
+  ) {
+    issues.push({ path: 'mplusSeasonScore', message: 'is not a known Mythic+ season' });
+  }
+
+  if (issues.length > 0) {
+    throw new BadRequestException({ message: 'Invalid character query', issues });
+  }
+}
+
+/** The bosses' icons as the catalogue's raids carry them, keyed as `BossIcons` keys them. */
+function bossIconsOf(raids: readonly CatalogueRaid[]): BossIconMap {
+  const icons: BossIconMap = {};
+  for (const raid of raids) {
+    for (const boss of raid.encounters) {
+      if (boss.iconUrl) icons[bossIconKey(raid.slug, boss.slug)] = boss.iconUrl;
+    }
+  }
+
+  return icons;
 }

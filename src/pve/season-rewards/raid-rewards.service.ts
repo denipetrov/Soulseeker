@@ -6,7 +6,11 @@ import type { Env } from '../../config/env.schema.js';
 import { Collections } from '../../database/collections.js';
 import { MongoService } from '../../database/mongo.service.js';
 import { CacheService } from '../../redis/cache.service.js';
-import { newestFirst, PveCatalogue } from '../../seasons/pve-catalogue.service.js';
+import {
+  newestFirst,
+  PveCatalogue,
+  type CatalogueRaid,
+} from '../../seasons/pve-catalogue.service.js';
 import { seasonAchievementOf, seasonMountOf } from '../../seasons/season-rewards.js';
 import type {
   RaidFeat,
@@ -15,6 +19,7 @@ import type {
   RaidRewardsDocument,
   RewardRaid,
 } from './raid-rewards.types.js';
+import { startEarly } from '../../common/utils/start-early.js';
 
 /**
  * The raid list's key in Redis, under the cache prefix; one raid's is
@@ -115,8 +120,10 @@ export class RaidRewardsService {
 
   /** One raid's rewards; `slug` null for the current raid. */
   async rewards(slug: string | null): Promise<RaidRewards> {
+    // The raid in progress, only for `current`, read alongside the list.
+    const current = slug === null ? startEarly(this.catalogue.currentRaid()) : null;
     const raids = await this.raids();
-    const wanted = slug ?? (await this.currentSlug(raids));
+    const wanted = slug ?? (await this.currentSlug(raids, current!));
 
     if (wanted === undefined) {
       throw new NotFoundException({ message: 'No raid has rewards yet' });
@@ -162,8 +169,11 @@ export class RaidRewardsService {
     ))!;
   }
 
-  private async currentSlug(raids: readonly RewardRaid[]): Promise<string | undefined> {
-    const current = (await this.catalogue.currentRaid())?.slug;
+  private async currentSlug(
+    raids: readonly RewardRaid[],
+    currentRaid: Promise<CatalogueRaid | null>,
+  ): Promise<string | undefined> {
+    const current = (await currentRaid)?.slug;
 
     return raids.some((raid) => raid.slug === current) ? current : raids[0]?.slug;
   }

@@ -147,9 +147,9 @@ export class CutoffsService {
    * another season. A 404 when no region has one.
    */
   private async currentSeasons(board: PvpBoard): Promise<PvpSeason[]> {
-    const found = (
-      await Promise.all(regionsOf(board).map((region) => this.seasons.currentSeason(region)))
-    ).filter((season): season is PvpSeason => season !== null);
+    const found = (await this.seasons.currentSeasonsOf(regionsOf(board))).filter(
+      (season): season is PvpSeason => season !== null,
+    );
     if (found.length === 0) {
       throw new NotFoundException({ message: `No current PvP season recorded for ${board}` });
     }

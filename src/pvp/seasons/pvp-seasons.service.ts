@@ -123,9 +123,68 @@ export class PvpSeasonsService {
 
   /** The region's live season, or null when Rankwarden has not recorded one. */
   async currentSeason(region: Region): Promise<PvpSeason | null> {
-    const current = (await this.seasons(region)).find((summary) => summary.current);
+    const [season] = await this.currentSeasonsOf([region]);
 
-    return current ? this.season(region, current.seasonId) : null;
+    return season ?? null;
+  }
+
+  /**
+   * Each region's live season, in the order asked, null where Rankwarden has
+   * recorded none: one index read and one read of every season, where asking
+   * `currentSeason` per region reads the index once per region.
+   */
+  async currentSeasonsOf(regions: readonly Region[]): Promise<(PvpSeason | null)[]> {
+    const index = await this.index();
+    const wanted = regions.map((region) => ({
+      region,
+      current: (index[region] ?? []).find((summary) => summary.current) ?? null,
+    }));
+
+    return this.seasonsAt(
+      wanted.map(({ region, current }) =>
+        current ? { region, seasonId: current.seasonId } : null,
+      ),
+    );
+  }
+
+  /**
+   * One region's seasons with their cutoffs, newest first: one index read and
+   * one read of every season.
+   */
+  async regionSeasons(region: Region): Promise<PvpSeason[]> {
+    const summaries = await this.seasons(region);
+    const seasons = await this.seasonsAt(
+      summaries.map((summary) => ({ region, seasonId: summary.seasonId })),
+    );
+
+    return seasons.filter((season): season is PvpSeason => season !== null);
+  }
+
+  /**
+   * Seasons the index lists, read from Redis in one call; when any has
+   * expired, every season is loaded again (as `season` does for one).
+   */
+  private async seasonsAt(
+    wanted: readonly ({ region: Region; seasonId: number } | null)[],
+  ): Promise<(PvpSeason | null)[]> {
+    const keys = wanted.flatMap((entry) =>
+      entry ? [seasonCacheKey(entry.region, entry.seasonId)] : [],
+    );
+    if (keys.length === 0) return wanted.map(() => null);
+
+    const cached = await this.cache.getMany<PvpSeason>(keys);
+    const loaded = cached.every((season) => season !== null) ? null : await this.reload();
+
+    let next = 0;
+    return wanted.map((entry) => {
+      if (!entry) return null;
+      const season = cached[next++];
+      if (season) return season;
+
+      return (
+        loaded?.find((s) => s.region === entry.region && s.seasonId === entry.seasonId) ?? null
+      );
+    });
   }
 
   /** One region's seasons, newest first, without their cutoffs. */

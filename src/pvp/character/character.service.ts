@@ -79,18 +79,19 @@ export class PvpCharacterService {
       throw new NotFoundException('No such character');
     }
 
+    // Whether Mythic+ has the character does not depend on the page or its
+    // sync, so it is read alongside them. It never throws (a failed read is true).
+    const hasPvEData = this.presence.hasMplus(query.region, query.realmSlug, query.characterName);
+
     const { response, sync } = await this.page(query);
 
     // Before reading back: the sync's write is what turns the stored rating
     // into `previousRating`, so the answer must see it to be current.
     if (sync) await this.syncBeforeReading(sync);
 
-    const [answer, hasPvEData] = await Promise.all([
-      this.withStandings(response),
-      this.presence.hasMplus(query.region, query.realmSlug, query.characterName),
-    ]);
+    const answer = await this.withStandings(response);
 
-    return { ...answer, hasPvEData };
+    return { ...answer, hasPvEData: await hasPvEData };
   }
 
   /**

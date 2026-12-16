@@ -20,6 +20,7 @@ import {
 import { GuildRefs, type GuildRef } from '../shared/guild-refs.service.js';
 import { CURRENT_RAID, type BossesQuery } from './dto/bosses-query.dto.js';
 import type { BossEntry, BossRanking, BossRaid, BossesResponse } from './bosses.types.js';
+import { startEarly } from '../../common/utils/start-early.js';
 
 /** The board as Redis holds it: the bosses without their icons, added as it is served. */
 type CachedBosses = Pick<BossesResponse, 'difficulty'> & { bosses: Omit<BossEntry, 'iconUrl'>[] };
@@ -89,14 +90,15 @@ export class BossesService {
       query.bossSlug ?? '-',
       query.difficulty ?? '-',
     ].join(':');
+    // Hidden guilds off every board as it is served, before `top` cuts it;
+    // the list is read alongside the boards.
+    const hiddenRead = startEarly(this.hidden.current());
     const cached = await this.cache.getOrLoad(
       key,
       () => this.load(raid, encounters, query.region, query.difficulty ?? null),
       this.cacheTtlSeconds,
     );
-
-    // Hidden guilds off every board as it is served, before `top` cuts it.
-    const hidden = await this.hidden.current();
+    const hidden = await hiddenRead;
 
     return {
       region: query.region,
