@@ -147,6 +147,7 @@ beforeAll(async () => {
       realmSlug: 'kazzak',
       faction: 'HORDE',
       profileStatus: 'ok',
+      accountId: 'q7Xk2mP9vR4sT1wY8zB3cD',
       brackets: {
         '3v3': { rank: 1, rating: 2600, previousRating: 2550, played: 10, won: 7, lost: 3 },
         'shuffle-mage-fire': { rank: 1, rating: 2450, played: 60, won: 40, lost: 20 },
@@ -253,6 +254,7 @@ describe('GET /pvp/leaderboard — current season', () => {
       race: 'Gnome',
       raceId: 4,
       realmName: 'Kazzak',
+      accountId: 'q7Xk2mP9vR4sT1wY8zB3cD',
       talentLoadouts: [
         {
           spec: 'fire',
@@ -402,6 +404,29 @@ describe('GET /pvp/leaderboard — refusals', () => {
   it('400 for a missing or bad parameter', async () => {
     expect((await board('region=eu&bracket=3v3')).status).toBe(400);
     expect((await board('region=eu&seasonId=42&bracket=5v5')).status).toBe(400);
+  });
+
+  it('400 for a spec that is not one of the class’s, as filters or in a ladder name', async () => {
+    const mixed = await board(
+      'region=eu&seasonId=42&bracket=shuffle&class=deathknight&spec=discipline',
+    );
+    expect(mixed.status).toBe(400);
+    expect(mixed.body.issues).toContainEqual({
+      path: 'spec',
+      message: 'is not a deathknight spec',
+    });
+
+    const ladder = await board('region=eu&seasonId=42&bracket=shuffle-deathknight-discipline');
+    expect(ladder.status).toBe(400);
+    expect(ladder.body.issues[0].path).toBe('bracket');
+
+    expect((await board('region=eu&seasonId=42&bracket=3v3&class=priest&spec=frost')).status).toBe(
+      400,
+    );
+    // Frost is a spec of two classes, each its own.
+    expect(
+      (await board('region=eu&seasonId=42&bracket=shuffle&class=deathknight&spec=frost')).status,
+    ).toBe(200);
   });
 
   it('needs an access token', async () => {

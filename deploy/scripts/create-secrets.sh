@@ -10,6 +10,8 @@
 #   BLIZZARD_CLIENT_ID  BLIZZARD_CLIENT_SECRET  RAIDER_IO_API_KEY
 #     Soulseeker's own — a separate Blizzard client and Raider.io key from
 #     Rankwarden's, so the two never share a request budget.
+#   TWITCH_CLIENT_ID  TWITCH_CLIENT_SECRET
+#     Soulseeker's application at dev.twitch.tv, for the live streams widget.
 # Optional:
 #   GHCR_USERNAME  GHCR_TOKEN     pull secret for the image registry
 #   TURNSTILE_SECRET              when TURNSTILE_ENABLED=true
@@ -17,9 +19,11 @@
 #
 # Generated here once and kept on every later run, read back from the cluster:
 #   the Redis password, the OAuth signing key and the cookie keys, and the admin
-#   key for POST /admin/hidden (ADMIN_API_KEY, or set it yourself). Replacing the
-#   signing key would log out every visitor; to rotate it, see
-#   scripts/generate-oidc-keys.mjs.
+#   key for POST /admin/hidden (ADMIN_API_KEY, or set it yourself), and the
+#   account link secret (ACCOUNT_LINK_SECRET). Replacing the signing key would
+#   log out every visitor; to rotate it, see scripts/generate-oidc-keys.mjs.
+#   Never replace ACCOUNT_LINK_SECRET: every account id stored in Rankwarden
+#   is derived from it.
 #
 # The MongoDB password of `rankwarden_backend` (read-only) is read from
 # Rankwarden's `mongodb-auth` Secret, where its create-secrets.sh made it.
@@ -31,7 +35,7 @@ RANKWARDEN_NAMESPACE="${RANKWARDEN_NAMESPACE:-rankwarden}"
 REDIS_RELEASE="${REDIS_RELEASE:-redis}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
-for name in BLIZZARD_CLIENT_ID BLIZZARD_CLIENT_SECRET RAIDER_IO_API_KEY; do
+for name in BLIZZARD_CLIENT_ID BLIZZARD_CLIENT_SECRET RAIDER_IO_API_KEY TWITCH_CLIENT_ID TWITCH_CLIENT_SECRET; do
   if [ -z "${!name:-}" ]; then
     echo "error: ${name} is not set" >&2
     exit 1
@@ -105,14 +109,21 @@ fi
 ADMIN_API_KEY="${ADMIN_API_KEY:-$(existing "$NAMESPACE" soulseeker-app ADMIN_API_KEY)}"
 ADMIN_API_KEY="${ADMIN_API_KEY:-$(random_password)}"
 
+# --- Account link secret (opaque account ids in Rankwarden): kept forever -------
+ACCOUNT_LINK_SECRET="${ACCOUNT_LINK_SECRET:-$(existing "$NAMESPACE" soulseeker-app ACCOUNT_LINK_SECRET)}"
+ACCOUNT_LINK_SECRET="${ACCOUNT_LINK_SECRET:-$(random_password)}"
+
 apply_secret soulseeker-app Opaque \
   BLIZZARD_CLIENT_ID "$BLIZZARD_CLIENT_ID" \
   BLIZZARD_CLIENT_SECRET "$BLIZZARD_CLIENT_SECRET" \
   RAIDER_IO_API_KEY "$RAIDER_IO_API_KEY" \
+  TWITCH_CLIENT_ID "$TWITCH_CLIENT_ID" \
+  TWITCH_CLIENT_SECRET "$TWITCH_CLIENT_SECRET" \
   MONGODB_URI "$MONGODB_URI" \
   REDIS_URL "redis://:${REDIS_PASSWORD}@${REDIS_RELEASE}.${NAMESPACE}.svc.cluster.local:6379" \
   OIDC_JWKS "$OIDC_JWKS" \
   OIDC_COOKIE_KEYS "$OIDC_COOKIE_KEYS" \
+  ACCOUNT_LINK_SECRET "$ACCOUNT_LINK_SECRET" \
   TURNSTILE_SECRET "${TURNSTILE_SECRET:-}" \
   ADMIN_API_KEY "$ADMIN_API_KEY"
 

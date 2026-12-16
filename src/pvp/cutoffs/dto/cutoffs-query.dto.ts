@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { CLASSES } from '../../leaderboard/dto/leaderboard-query.dto.js';
+import { classSchema } from '../../class.schema.js';
 import { checkRoleFilters, roleSchema, subRoleSchema } from '../../roles.js';
 import { pvpBoardSchema } from '../../world.js';
 
@@ -37,16 +37,7 @@ export const cutoffsQuerySchema = z
         enum: [...CUTOFF_BRACKETS],
         example: 'shuffle',
       }),
-    class: z
-      .string()
-      .trim()
-      .toLowerCase()
-      .pipe(z.enum(CLASSES))
-      .optional()
-      .meta({
-        description: 'With spec: list the characters of that spec who reach the cutoff.',
-        enum: [...CLASSES],
-      }),
+    class: classSchema('With spec: list the characters of that spec who reach the cutoff.'),
     spec: z
       .string()
       .trim()

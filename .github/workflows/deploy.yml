@@ -5,6 +5,7 @@ name: Deploy
 # Needs, under the repository's `production` environment:
 #   secrets    DIGITALOCEAN_ACCESS_TOKEN, BLIZZARD_CLIENT_ID, BLIZZARD_CLIENT_SECRET,
 #              RAIDER_IO_API_KEY (Soulseeker's own, not Rankwarden's),
+#              TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET (Soulseeker's Twitch app),
 #              GHCR_USERNAME, GHCR_TOKEN (read:packages), TURNSTILE_SECRET (optional)
 #   variables  DO_CLUSTER_NAME
 #
@@ -60,6 +61,8 @@ jobs:
           BLIZZARD_CLIENT_ID: ${{ secrets.BLIZZARD_CLIENT_ID }}
           BLIZZARD_CLIENT_SECRET: ${{ secrets.BLIZZARD_CLIENT_SECRET }}
           RAIDER_IO_API_KEY: ${{ secrets.RAIDER_IO_API_KEY }}
+          TWITCH_CLIENT_ID: ${{ secrets.TWITCH_CLIENT_ID }}
+          TWITCH_CLIENT_SECRET: ${{ secrets.TWITCH_CLIENT_SECRET }}
           GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
           TURNSTILE_SECRET: ${{ secrets.TURNSTILE_SECRET }}

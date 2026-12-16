@@ -1,9 +1,7 @@
-import { BadGatewayException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
-import { BudgetSpentException } from '../../common/quota/budget-spent.exception.js';
-import { budgetErrorOf } from '../../common/quota/request-budget.js';
-import { describeError } from '../../common/utils/errors.js';
+import { upstreamFailure } from '../../common/quota/budget-spent.exception.js';
 import type { Env } from '../../config/env.schema.js';
 import { Collections } from '../../database/collections.js';
 import { MongoService } from '../../database/mongo.service.js';
@@ -17,6 +15,7 @@ import { WORLD } from '../bosses/dto/bosses-query.dto.js';
 import { CURRENT_SEASON, MplusSeasonResolver } from '../shared/mplus-season.resolver.js';
 import type { MplusRunQuery } from './dto/mplus-run-query.dto.js';
 import type { MplusRunResponse } from './mplus-run.types.js';
+import { startEarly } from '../../common/utils/start-early.js';
 
 /**
  * One Mythic+ run's details, from Raider.io's `mythic-plus/run-details`.
@@ -50,6 +49,8 @@ export class MplusRunService {
   }
 
   async run(query: MplusRunQuery): Promise<MplusRunResponse> {
+    // Applied as the run is served; read alongside the season and the run.
+    const hidden = startEarly(this.hidden.current());
     const season = query.season
       ? (await this.seasons.resolve(WORLD, query.season)).slug
       : await this.seasonOf(query.keystoneRunId);
@@ -69,7 +70,7 @@ export class MplusRunService {
 
     // A hidden player keeps their slot, anonymised; applied as the run is
     // served, so the cached copy follows the list at once.
-    return { ...run, roster: anonymizeRaiderIoRoster(run.roster, await this.hidden.current()) };
+    return { ...run, roster: anonymizeRaiderIoRoster(run.roster, await hidden) };
   }
 
   /** The run's season as Rankwarden stores the run, or the current season. */
@@ -97,13 +98,9 @@ export class MplusRunService {
     try {
       payload = await this.runs.getRunDetails(season, keystoneRunId);
     } catch (error) {
-      const spent = budgetErrorOf(error);
-      if (spent) {
-        this.logger.warn(`Run ${season}/${keystoneRunId} not fetched: ${spent.message}`);
-        throw new BudgetSpentException('Raider.io', 'this run');
-      }
-      this.logger.warn(`Run ${season}/${keystoneRunId} not fetched: ${describeError(error)}`);
-      throw new BadGatewayException('Raider.io could not be reached; retry later.');
+      const failure = upstreamFailure('Raider.io', 'this run', error);
+      this.logger.warn(`Run ${season}/${keystoneRunId} not fetched: ${failure.reason}`);
+      throw failure.exception;
     }
 
     if (!payload) return null;

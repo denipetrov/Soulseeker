@@ -67,6 +67,25 @@ describe('API docs (outside production)', () => {
     expect(leaderboard.security).toEqual([{ 'access-token': [] }]);
 
     expect(spec.paths['/health'].get.security ?? []).toEqual([]);
+
+    // A JSON body from the zod schema, for the POST routes.
+    const favorites = spec.paths['/pve/favorites'].post;
+    const body = favorites.requestBody.content['application/json'].schema;
+    expect(body.properties.guilds).toMatchObject({ type: 'array', maxItems: 50 });
+    expect(body.properties.characters.items.properties.region.enum).toEqual([
+      'us',
+      'eu',
+      'kr',
+      'tw',
+      'cn',
+    ]);
+    expect(body.properties.characters.items.required).toEqual([
+      'region',
+      'realmSlug',
+      'characterName',
+    ]);
+    expect(favorites.security).toEqual([{ 'access-token': [] }]);
+    expect(spec.paths['/pvp/favorites'].post.requestBody).toBeDefined();
   });
 
   it('lets the docs page itself obtain a token, for "Try it out"', async () => {

@@ -9,6 +9,10 @@ import {
   type RaiderIoCutoffAnalysisPayload,
 } from './schemas/cutoff-analysis.schema.js';
 import {
+  raiderIoScoreTiersSchema,
+  type RaiderIoScoreTiersPayload,
+} from './schemas/score-tiers.schema.js';
+import {
   raiderIoRunDetailsSchema,
   type RaiderIoRunDetailsPayload,
 } from './schemas/run-details.schema.js';
@@ -21,6 +25,7 @@ import {
 export class RaiderIoMythicPlusApi {
   private readonly runDetailsPath: string;
   private readonly cutoffAnalysisPath: string;
+  private readonly scoreTiersPath: string;
 
   constructor(
     private readonly http: RaiderIoHttpService,
@@ -28,6 +33,7 @@ export class RaiderIoMythicPlusApi {
   ) {
     this.runDetailsPath = config.get('RAIDERIO_PATH_MPLUS_RUN_DETAILS', { infer: true });
     this.cutoffAnalysisPath = config.get('RAIDERIO_PATH_MPLUS_CUTOFF_ANALYSIS', { infer: true });
+    this.scoreTiersPath = config.get('RAIDERIO_PATH_MPLUS_SCORE_TIERS', { infer: true });
   }
 
   /**
@@ -50,6 +56,11 @@ export class RaiderIoMythicPlusApi {
       raiderIoCutoffAnalysisSchema.parse,
       region,
     );
+  }
+
+  /** The colours of a season's scores, highest score first. */
+  getScoreTiers(season: string): Promise<RaiderIoScoreTiersPayload | null> {
+    return this.fetch(this.scoreTiersPath, { season }, raiderIoScoreTiersSchema.parse);
   }
 
   private async fetch<T>(

@@ -57,6 +57,7 @@ const EXAMPLE: LeaderboardResponse = {
       level: 90,
       profileStatus: 'ok',
       race: 'Gnome',
+      accountId: 'q7Xk2mP9vR4sT1wY8zB3cD',
     },
   ],
 };
@@ -81,7 +82,9 @@ export class LeaderboardController {
     description:
       'Current season: live ratings, best first, enriched with names, records and profiles ' +
       '(fields may be null until Rankwarden has enriched a character). Archived season: final ' +
-      'standings from the archive, without profile fields. `inTitleRange` compares each rating ' +
+      'standings from the archive, without profile fields or `accountId`. `accountId` (current ' +
+      "season, null when linked to none) is shared by one player's characters. " +
+      '`inTitleRange` compares each rating ' +
       "with the season's title cutoff for its own ladder (and faction, where they differ).",
   })
   @ApiZodQuery(leaderboardQuerySchema)

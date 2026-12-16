@@ -40,9 +40,25 @@ export const Collections = {
 
   // Hidden players and guilds (Rankwarden's `POST /hidden`): the list itself.
   HiddenEntries: 'hidden_entries',
+
+  // PvP season rewards beyond the achievements: Vicious mounts, Gladiator and Elite gear.
+  Mounts: 'mounts',
+  Gear: 'gear',
+
+  // News: the latest Blizzard posts from the forums' Blue Tracker, previews only.
+  ForumPosts: 'forum_posts',
 } as const;
 
 export type ReadCollection = (typeof Collections)[keyof typeof Collections];
+
+/** Each PvP ladder family's live ratings, one row per character (per spec on Shuffle and Blitz). */
+export const RATING_COLLECTIONS = {
+  '2v2': Collections.Ratings2v2,
+  '3v3': Collections.Ratings3v3,
+  rbg: Collections.RatingsRbg,
+  shuffle: Collections.RatingsShuffle,
+  blitz: Collections.RatingsBlitz,
+} as const satisfies Record<string, ReadCollection>;
 
 /**
  * Rankwarden index names Soulseeker relies on by name, for `hint`. Part of the
@@ -54,8 +70,20 @@ export const Indexes = {
   CharacterSearch: 'character_search',
   /** `{ searchName: 1 }` on `mplus_characters`. */
   MplusCharacterSearch: 'mplus_character_search',
+  /** `{ accountId: 1 }` on `characters`, partial (`accountId: { $gt: '' }`): one account's characters. */
+  CharacterAccount: 'character_account',
+  /** `{ accountId: 1 }` on `mplus_characters`, partial as `character_account`. */
+  MplusCharacterAccount: 'mplus_character_account',
   /** `{ searchName: 1 }` on `guilds`. */
   GuildSearch: 'guild_search',
+  /** `{ id: 1 }`, unique, on `forum_posts`: the post, and newest first read backwards. */
+  ForumPostId: 'forum_post_id',
+  /** `{ categoryId: 1, id: -1 }` on `forum_posts`: one forum category, newest first. */
+  ForumPostCategory: 'forum_post_category',
+  /** `{ seasonId: 1, faction: 1 }` on `mounts`: one season's Vicious pair. */
+  MountSeason: 'mount_season',
+  /** `{ seasonIds: 1, type: 1 }` on `gear`, multikey: one season's sets and arsenals. */
+  GearSeason: 'gear_season',
 } as const;
 
 /**

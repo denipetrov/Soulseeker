@@ -1,5 +1,6 @@
 import type { UpstreamProvider } from '../health/upstream-provider.js';
 import { RedisRollingWindow, type WindowSpec } from './redis-rolling-window.js';
+import { sleep } from '../utils/time.js';
 
 /**
  * The request was not sent because this service's own budget for the upstream
@@ -34,8 +35,6 @@ export interface BudgetSnapshot {
   provider: UpstreamProvider;
   windows: { name: string; windowMs: number; usable: number; spent: number }[];
 }
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * Soulseeker's own request budget for one upstream.

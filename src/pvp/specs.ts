@@ -1,134 +1,170 @@
-/** Class slugs as Rankwarden stores them on the ratings rows and in ladder names. */
-export const CLASSES = [
-  'deathknight',
-  'demonhunter',
-  'druid',
-  'evoker',
-  'hunter',
-  'mage',
-  'monk',
-  'paladin',
-  'priest',
-  'rogue',
-  'shaman',
-  'warlock',
-  'warrior',
-] as const;
+import { SPECIALIZATIONS, type SpecRole } from '@denipetrov/spirit-link/constants';
+
+/** A playable class: Blizzard's id, the slug Rankwarden stores, the English name. */
+export interface GameClass {
+  id: number;
+  /** `deathknight`: the English name in lowercase letters only. */
+  slug: string;
+  /** `Death Knight`, as Blizzard and Raider.io spell it. */
+  name: string;
+}
+
+/** A playable specialization of a class. */
+export interface GameSpec {
+  id: number;
+  /** `beastmastery`. */
+  slug: string;
+  /** `Beast Mastery`. */
+  name: string;
+  classId: number;
+  /** The class's slug. */
+  class: string;
+  role: SpecRole;
+}
+
+/** Every class and spec this service knows: what validation and every lookup read. */
+export interface SpecTable {
+  classes: GameClass[];
+  specs: GameSpec[];
+}
 
 /**
- * Every spec of every class, as the ratings rows and ladder names spell them.
- *
- * The list a tier list is drawn from: each of these appears on it, whether or
- * not any row has it. Keep it in step with the game. A spec Blizzard adds
- * still shows up from the data (and is logged) until it is added here.
+ * The slug of a class or spec name, as Rankwarden stores it on ratings rows and
+ * in ladder names: `Death Knight` → `deathknight`, `Beast Mastery` → `beastmastery`.
  */
-export const SPECS_BY_CLASS: Record<(typeof CLASSES)[number], readonly string[]> = {
-  deathknight: ['blood', 'frost', 'unholy'],
-  demonhunter: ['devourer', 'havoc', 'vengeance'],
-  druid: ['balance', 'feral', 'guardian', 'restoration'],
-  evoker: ['augmentation', 'devastation', 'preservation'],
-  hunter: ['beastmastery', 'marksmanship', 'survival'],
-  mage: ['arcane', 'fire', 'frost'],
-  monk: ['brewmaster', 'mistweaver', 'windwalker'],
-  paladin: ['holy', 'protection', 'retribution'],
-  priest: ['discipline', 'holy', 'shadow'],
-  rogue: ['assassination', 'outlaw', 'subtlety'],
-  shaman: ['elemental', 'enhancement', 'restoration'],
-  warlock: ['affliction', 'demonology', 'destruction'],
-  warrior: ['arms', 'fury', 'protection'],
-};
-
-/** `SPECS_BY_CLASS` flattened: 40 class and spec pairs, by class. */
-export const ALL_SPECS: readonly { class: string; spec: string }[] = CLASSES.flatMap((cls) =>
-  SPECS_BY_CLASS[cls].map((spec) => ({ class: cls, spec })),
-);
-
-/** Blizzard's class id per class slug, as `profile.classId` stores it on Mythic+ characters. */
-export const CLASS_IDS: Record<(typeof CLASSES)[number], number> = {
-  warrior: 1,
-  paladin: 2,
-  hunter: 3,
-  rogue: 4,
-  priest: 5,
-  deathknight: 6,
-  shaman: 7,
-  mage: 8,
-  warlock: 9,
-  monk: 10,
-  druid: 11,
-  demonhunter: 12,
-  evoker: 13,
-};
+export const slugOfName = (name: string): string =>
+  name
+    .normalize('NFD')
+    .replace(/[^A-Za-z]/g, '')
+    .toLowerCase();
 
 /**
- * Blizzard's specialization id per `class-spec` slug pair, as `profile.specId`
- * stores it on Mythic+ characters. Checked against every spec in
- * `mplus_characters` (2026-11-04).
+ * The table until Blizzard's has been read, and the floor under it: spirit-link's
+ * `SPECIALIZATIONS`, the list shared with Rankwarden (40 specs of 13 classes).
  */
-export const SPEC_IDS: Record<string, number> = {
-  'deathknight-blood': 250,
-  'deathknight-frost': 251,
-  'deathknight-unholy': 252,
-  'demonhunter-havoc': 577,
-  'demonhunter-vengeance': 581,
-  'demonhunter-devourer': 1480,
-  'druid-balance': 102,
-  'druid-feral': 103,
-  'druid-guardian': 104,
-  'druid-restoration': 105,
-  'evoker-devastation': 1467,
-  'evoker-preservation': 1468,
-  'evoker-augmentation': 1473,
-  'hunter-beastmastery': 253,
-  'hunter-marksmanship': 254,
-  'hunter-survival': 255,
-  'mage-arcane': 62,
-  'mage-fire': 63,
-  'mage-frost': 64,
-  'monk-brewmaster': 268,
-  'monk-windwalker': 269,
-  'monk-mistweaver': 270,
-  'paladin-holy': 65,
-  'paladin-protection': 66,
-  'paladin-retribution': 70,
-  'priest-discipline': 256,
-  'priest-holy': 257,
-  'priest-shadow': 258,
-  'rogue-assassination': 259,
-  'rogue-outlaw': 260,
-  'rogue-subtlety': 261,
-  'shaman-elemental': 262,
-  'shaman-enhancement': 263,
-  'shaman-restoration': 264,
-  'warlock-affliction': 265,
-  'warlock-demonology': 266,
-  'warlock-destruction': 267,
-  'warrior-arms': 71,
-  'warrior-fury': 72,
-  'warrior-protection': 73,
+export const SEED_SPEC_TABLE: SpecTable = {
+  classes: [
+    ...new Map(
+      SPECIALIZATIONS.map((spec) => [
+        spec.classId,
+        { id: spec.classId, slug: slugOfName(spec.className), name: spec.className },
+      ]),
+    ).values(),
+  ],
+  specs: SPECIALIZATIONS.map((spec) => ({
+    id: spec.id,
+    slug: slugOfName(spec.name),
+    name: spec.name,
+    classId: spec.classId,
+    class: slugOfName(spec.className),
+    role: spec.role,
+  })),
 };
 
-const CLASS_SLUGS = new Map(Object.entries(CLASS_IDS).map(([slug, id]) => [id, slug]));
-const SPEC_SLUGS = new Map(
-  Object.entries(SPEC_IDS).map(([pair, id]) => [id, pair.slice(pair.indexOf('-') + 1)]),
-);
+interface IndexedTable {
+  table: SpecTable;
+  /** Class slugs, alphabetical. */
+  classSlugs: string[];
+  /** Spec slugs per class slug, alphabetical. */
+  specsByClass: Map<string, string[]>;
+  /** Every class and spec pair, by class then spec, alphabetical. */
+  pairs: { class: string; spec: string }[];
+  classById: Map<number, GameClass>;
+  classBySlug: Map<string, GameClass>;
+  specById: Map<number, GameSpec>;
+  /** By `class-spec` slug pair. */
+  specByPair: Map<string, GameSpec>;
+}
 
-/** The class slug of a Blizzard class id: `6` → `deathknight`; null for an id not listed. */
-export const classSlugOf = (classId: number): string | null => CLASS_SLUGS.get(classId) ?? null;
+function indexTable(table: SpecTable): IndexedTable {
+  const classes = [...table.classes].sort((a, b) => a.slug.localeCompare(b.slug));
+  const specs = [...table.specs].sort(
+    (a, b) => a.class.localeCompare(b.class) || a.slug.localeCompare(b.slug),
+  );
+  const specsByClass = new Map(classes.map((cls) => [cls.slug, [] as string[]]));
+  for (const spec of specs) specsByClass.get(spec.class)?.push(spec.slug);
+
+  return {
+    table: { classes, specs },
+    classSlugs: classes.map((cls) => cls.slug),
+    specsByClass,
+    pairs: specs
+      .filter((spec) => specsByClass.has(spec.class))
+      .map((spec) => ({ class: spec.class, spec: spec.slug })),
+    classById: new Map(classes.map((cls) => [cls.id, cls])),
+    classBySlug: new Map(classes.map((cls) => [cls.slug, cls])),
+    specById: new Map(specs.map((spec) => [spec.id, spec])),
+    specByPair: new Map(specs.map((spec) => [`${spec.class}-${spec.slug}`, spec])),
+  };
+}
+
+let current = indexTable(SEED_SPEC_TABLE);
+
+/**
+ * Replaces the table with Blizzard's (`SpecsJob`), over the seed: a class or
+ * spec Blizzard lists wins by id, and one only the seed has stays, so the
+ * table never shrinks below spirit-link's.
+ */
+export function useSpecTable(table: SpecTable): void {
+  const classes = new Map(SEED_SPEC_TABLE.classes.map((cls) => [cls.id, cls]));
+  for (const cls of table.classes) classes.set(cls.id, cls);
+  const specs = new Map(SEED_SPEC_TABLE.specs.map((spec) => [spec.id, spec]));
+  for (const spec of table.specs) specs.set(spec.id, spec);
+
+  current = indexTable({ classes: [...classes.values()], specs: [...specs.values()] });
+}
+
+/** The table in use. */
+export const specTable = (): SpecTable => current.table;
+
+/** Class slugs, alphabetical: `deathknight`, `demonhunter`, … */
+export const classSlugs = (): readonly string[] => current.classSlugs;
+
+export const isClass = (slug: string): boolean => current.classBySlug.has(slug);
+
+/** A class's spec slugs, alphabetical; empty for an unknown class. */
+export const specsOf = (cls: string): readonly string[] => current.specsByClass.get(cls) ?? [];
+
+/**
+ * Whether `spec` is one of `cls`'s specs in the live table: `deathknight` and
+ * `discipline` is not. A spec belongs to the class Blizzard's spec record names.
+ */
+export const isSpecOf = (cls: string, spec: string): boolean => specsOf(cls).includes(spec);
+
+/** Every class and spec pair, by class then spec: what a tier list is drawn from. */
+export const allSpecs = (): readonly { class: string; spec: string }[] => current.pairs;
+
+/** The class slug of a Blizzard class id: `6` → `deathknight`; null for an unknown id. */
+export const classSlugOf = (classId: number): string | null =>
+  current.classById.get(classId)?.slug ?? null;
 
 /** The spec slug of a Blizzard specialization id: `253` → `beastmastery`; null if unknown. */
 export const specSlugOf = (specId: number | null): string | null =>
-  specId === null ? null : (SPEC_SLUGS.get(specId) ?? null);
+  specId === null ? null : (current.specById.get(specId)?.slug ?? null);
+
+/** A spec by Blizzard's id, or null. */
+export const specById = (specId: number): GameSpec | null => current.specById.get(specId) ?? null;
+
+/** A spec by class and spec slug, or null. */
+export const specOf = (cls: string, spec: string): GameSpec | null =>
+  current.specByPair.get(`${cls}-${spec}`) ?? null;
+
+/**
+ * A spec by its English class and spec names, as Raider.io sends them
+ * (`Death Knight`, `Frost`), or null. Both are needed: spec names repeat.
+ */
+export const specByNames = (className: string, specName: string): GameSpec | null =>
+  specOf(slugOfName(className), slugOfName(specName));
 
 /** Blizzard's spec id for a class and spec slug pair, or null for an unknown or missing pair. */
 export function specIdOf(
   cls: string | null | undefined,
   spec: string | null | undefined,
 ): number | null {
-  return cls && spec ? (SPEC_IDS[`${cls}-${spec}`] ?? null) : null;
+  return cls && spec ? (specOf(cls, spec)?.id ?? null) : null;
 }
 
-/** Blizzard's class id for a class slug, or null for an unknown or missing one. */
+/** Blizzard's class id for a class slug (or English name), or null for an unknown one. */
 export function classIdOf(cls: string | null | undefined): number | null {
-  return cls ? ((CLASS_IDS as Record<string, number>)[cls] ?? null) : null;
+  return cls ? (current.classBySlug.get(slugOfName(cls))?.id ?? null) : null;
 }

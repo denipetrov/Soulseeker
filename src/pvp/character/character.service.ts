@@ -1,11 +1,13 @@
-import { BadGatewayException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { RunLogger, withRunId } from '@denipetrov/spirit-link/logging';
 
+import { afterResponse } from '../../common/logging/after-response.js';
 import { RunKind } from '../../common/logging/run-kind.js';
-import { BudgetSpentException } from '../../common/quota/budget-spent.exception.js';
-import { budgetErrorOf } from '../../common/quota/request-budget.js';
+import { upstreamFailure } from '../../common/quota/budget-spent.exception.js';
 import { describeError } from '../../common/utils/errors.js';
+import { AccountAlts, type PvpAlt } from '../../characters/account-alts.service.js';
+import { OtherModePresence } from '../../characters/other-mode.service.js';
 import type { CharacterDocument } from '../../characters/entities/character.entity.js';
 import type { Env } from '../../config/env.schema.js';
 import { Collections } from '../../database/collections.js';
@@ -58,6 +60,8 @@ export class PvpCharacterService {
     private readonly mongo: MongoService,
     private readonly flights: SharedFlight,
     private readonly hidden: HiddenList,
+    private readonly alts: AccountAlts,
+    private readonly presence: OtherModePresence,
     config: ConfigService<Env, true>,
   ) {
     const ttlSeconds = config.get('PVP_CHARACTER_CACHE_TTL_SECONDS', { infer: true });
@@ -75,26 +79,33 @@ export class PvpCharacterService {
       throw new NotFoundException('No such character');
     }
 
+    // Whether Mythic+ has the character does not depend on the page or its
+    // sync, so it is read alongside them. It never throws (a failed read is true).
+    const hasPvEData = this.presence.hasMplus(query.region, query.realmSlug, query.characterName);
+
     const { response, sync } = await this.page(query);
 
     // Before reading back: the sync's write is what turns the stored rating
     // into `previousRating`, so the answer must see it to be current.
     if (sync) await this.syncBeforeReading(sync);
 
-    return this.withStandings(response);
+    const answer = await this.withStandings(response);
+
+    return { ...answer, hasPvEData: await hasPvEData };
   }
 
   /**
-   * Each ladder's rank and previous rating, as Rankwarden holds them. Blizzard's
-   * per-ladder endpoint has neither, and both move every hour, so they are read
-   * from MongoDB on every answer rather than cached: one indexed lookup by
-   * `character_identity`. A failed read leaves them null instead of failing
-   * the page.
+   * Each ladder's rank and previous rating, and the character's account and
+   * alts, as Rankwarden holds them. Blizzard's per-ladder endpoint has no rank
+   * or previous rating, and all of it moves every hour, so it is read from
+   * MongoDB on every answer rather than cached: one indexed lookup by
+   * `character_identity`, and one by `character_account` for a linked
+   * character. A failed read leaves them null instead of failing the page.
    */
   private async withStandings(response: PvpCharacterResponse): Promise<PvpCharacterResponse> {
-    if (response.seasonId === null || response.brackets.length === 0) return response;
+    if (response.seasonId === null) return response;
 
-    let stored: Pick<CharacterDocument, 'brackets'> | null;
+    let stored: Pick<CharacterDocument, 'brackets' | 'accountId'> | null;
     try {
       stored = await this.mongo.collection<CharacterDocument>(Collections.Characters).findOne(
         {
@@ -105,6 +116,7 @@ export class PvpCharacterService {
         {
           projection: Object.fromEntries([
             ['_id', 0],
+            ['accountId', 1],
             ...response.brackets.flatMap(({ bracket }) => [
               [`brackets.${bracket}.rank`, 1],
               [`brackets.${bracket}.previousRating`, 1],
@@ -117,8 +129,24 @@ export class PvpCharacterService {
       return response;
     }
 
+    const accountId = stored?.accountId ?? null;
+    let alts: PvpAlt[] | undefined;
+    if (accountId) {
+      try {
+        alts = await this.alts.pvp(accountId, {
+          region: response.region,
+          characterId: response.character.id,
+        });
+      } catch (error) {
+        this.logger.warn(`Alts of ${response.character.name} not read: ${describeError(error)}`);
+        alts = [];
+      }
+    }
+
     return {
       ...response,
+      accountId,
+      ...(alts ? { alts } : {}),
       brackets: response.brackets.map((entry) => ({
         ...entry,
         rank: stored?.brackets?.[entry.bracket]?.rank ?? null,
@@ -245,7 +273,6 @@ export class PvpCharacterService {
     localized: LocalizedPart | null,
     error: unknown,
   ): PvpCharacterResponse {
-    const spent = budgetErrorOf(error);
     const id = `${ref.region}/${ref.realmSlug}/${ref.characterName}`;
 
     if (core && localized) {
@@ -253,13 +280,9 @@ export class PvpCharacterService {
       return responseOf(ref.region, core, localized, true);
     }
 
-    if (spent) {
-      this.logger.warn(`No page for ${id}: ${spent.message}`);
-      throw new BudgetSpentException('Blizzard', 'this character');
-    }
-
-    this.logger.warn(`Blizzard lookup of ${id} failed: ${describeError(error)}`);
-    throw new BadGatewayException('Blizzard could not be reached; retry later.');
+    const failure = upstreamFailure('Blizzard', 'this character', error);
+    this.logger.warn(`No page for ${id}: ${failure.reason}`);
+    throw failure.exception;
   }
 
   /**
@@ -268,12 +291,14 @@ export class PvpCharacterService {
    * sync client never throws.
    */
   private retryAfterResponse(sync: PendingSync): void {
-    setImmediate(() => {
-      void withRunId(RunKind.Sync, async () => {
+    afterResponse(
+      RunKind.Sync,
+      async () => {
         const outcome = await this.sync.pushPvpCharacter(sync.payload);
         this.logger.debug(`Sync ${sync.id} retried: ${outcome.status}`);
-      });
-    });
+      },
+      (error) => this.logger.warn(`Sync ${sync.id} not retried: ${describeError(error)}`),
+    );
   }
 }
 

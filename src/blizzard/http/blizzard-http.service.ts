@@ -1,29 +1,17 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import got, { HTTPError, RequestError, type Got } from 'got';
+import got, { HTTPError, type Got } from 'got';
 import { DependencyHealth } from '@denipetrov/spirit-link/health';
 import { RunLogger } from '@denipetrov/spirit-link/logging';
 
 import { UpstreamProvider } from '../../common/health/upstream-provider.js';
+import { attemptsLabel, attemptsSpent, isEmptyBody } from '../../common/http/upstream-response.js';
 import { BlizzardBudget } from '../../common/quota/budgets.js';
 import { budgetErrorOf } from '../../common/quota/request-budget.js';
 import type { Env } from '../../config/env.schema.js';
 import { apiHost, namespaceFor, type NamespaceKind, type Region } from '../blizzard.constants.js';
 import { BLIZZARD_TOKEN_PROVIDER, type BlizzardTokenProvider } from '../auth/token-provider.js';
 import { BlizzardApiError, BlizzardEmptyResponseError } from './blizzard-api.error.js';
-
-/**
- * Whether a parsed body carries nothing at all. `got` resolves an empty body
- * to `''` rather than raising, and a gateway shedding load answers exactly so.
- */
-function isEmptyBody(payload: unknown): boolean {
-  return payload === '' || payload === null || payload === undefined;
-}
-
-/** Requests actually spent on a failure — got counts retries from zero. */
-function attemptsSpent(error: unknown): number {
-  return error instanceof RequestError ? (error.request?.retryCount ?? 0) + 1 : 1;
-}
 
 export interface BlizzardGetOptions {
   /** Extra query parameters merged after namespace/locale. */
@@ -35,6 +23,12 @@ export interface BlizzardGetOptions {
    * every name in every language.
    */
   locale?: string | null;
+  /**
+   * A logged-in user's own Blizzard token, in place of this service's
+   * client-credentials one: for the account-level Profile API
+   * (`profile/user/wow`). Charged to the budget all the same.
+   */
+  userToken?: string;
 }
 
 /**
@@ -78,7 +72,8 @@ export class BlizzardHttpService {
             // counts retries against the quota exactly like first attempts.
             await this.budget.acquire();
 
-            const token = await this.tokens.getAccessToken();
+            const userToken = (options.context as { userToken?: string }).userToken;
+            const token = userToken ?? (await this.tokens.getAccessToken());
             options.headers.authorization = `Bearer ${token}`;
           },
         ],
@@ -111,6 +106,7 @@ export class BlizzardHttpService {
             ...(options.locale === null ? {} : { locale: options.locale ?? this.locale }),
             ...options.searchParams,
           },
+          context: { userToken: options.userToken },
         })
         .json<unknown>();
 
@@ -131,7 +127,10 @@ export class BlizzardHttpService {
         // A 404 is Blizzard answering: the character was renamed, moved or
         // deleted. Recording it as a failure would report an outage every
         // time someone searched for a name that does not exist.
-        if (status === 404) {
+        // With a user's token, 401 (expired) and 403 (no WoW account in this
+        // region) are Blizzard answering about the user, not failing.
+        const userAnswer = options.userToken !== undefined && (status === 401 || status === 403);
+        if (status === 404 || userAnswer) {
           this.health.recordSuccess(UpstreamProvider.Blizzard, region, Date.now() - startedAt);
         } else {
           this.health.recordFailure(
@@ -145,8 +144,8 @@ export class BlizzardHttpService {
         throw new BlizzardApiError(
           status,
           url,
-          `Blizzard API ${status} for ${url} after ${attempts} ` +
-            `${attempts === 1 ? 'attempt' : 'attempts'}: ${error.message}`,
+          `Blizzard API ${status} for ${url} after ` +
+            `${attemptsLabel(attempts)}: ${error.message}`,
           { cause: error, attempts },
         );
       }
@@ -155,7 +154,7 @@ export class BlizzardHttpService {
       this.health.recordFailure(UpstreamProvider.Blizzard, region, `${reason} for ${url}`);
 
       if (error instanceof Error) {
-        error.message = `${error.message} (${attempts} ${attempts === 1 ? 'attempt' : 'attempts'} for ${url})`;
+        error.message = `${error.message} (${attemptsLabel(attempts)} for ${url})`;
       }
 
       throw error;

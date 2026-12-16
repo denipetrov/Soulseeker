@@ -35,6 +35,7 @@ const EXAMPLE: PvpSeasonsResponse = {
       seasonId: 42,
       name: 'Player vs. Player (Midnight Season 2)',
       current: true,
+      brackets: ['2v2', '3v3', 'rbg', 'shuffle', 'blitz'],
       regions: {
         us: {
           startsAt: '2026-08-18T15:00:00.000Z',
@@ -42,6 +43,7 @@ const EXAMPLE: PvpSeasonsResponse = {
           current: true,
           final: false,
           rewardsFetchedAt: '2026-11-27T09:46:33.202Z',
+          brackets: ['2v2', '3v3', 'rbg', 'shuffle', 'blitz'],
           cutoffs: { '3v3': gladiator(2858), rbg: hero(2412) },
         },
       },
@@ -50,6 +52,7 @@ const EXAMPLE: PvpSeasonsResponse = {
       seasonId: 41,
       name: 'Player vs. Player (Midnight Season 1)',
       current: false,
+      brackets: ['2v2', '3v3', 'rbg', 'shuffle', 'blitz'],
       regions: {
         us: {
           startsAt: '2026-03-17T15:00:00.000Z',
@@ -57,6 +60,7 @@ const EXAMPLE: PvpSeasonsResponse = {
           current: false,
           final: true,
           rewardsFetchedAt: '2026-08-12T10:02:11.000Z',
+          brackets: ['2v2', '3v3', 'rbg', 'shuffle', 'blitz'],
           cutoffs: { '3v3': gladiator(3154), rbg: hero(2530) },
         },
       },
@@ -81,7 +85,9 @@ export class PvpSeasonsController {
       'dates (`endsAt` null while it runs), whether it is the live season (`current`), whether ' +
       'its cutoffs are final (archived), and the 3v3 and RBG title cutoffs. 2v2 awards no title; ' +
       'the per-spec Solo Shuffle and Blitz cutoffs are on `GET /pvp/cutoffs`. `name` is null for ' +
-      'the seasons Blizzard left unnamed. Cached for an hour.',
+      'the seasons Blizzard left unnamed. `brackets` lists the ladder families with at least one ' +
+      'rated character (`2v2`, `3v3`, `rbg`, `shuffle`, `blitz`), per region and across them: ' +
+      'Rankwarden holds Solo Shuffle ladders from season 34 and Blitz from 38. Cached for an hour.',
   })
   @ApiOkResponse({ description: 'The seasons.', schema: { example: EXAMPLE } })
   seasons(): Promise<PvpSeasonsResponse> {

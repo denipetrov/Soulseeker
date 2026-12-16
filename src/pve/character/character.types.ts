@@ -1,3 +1,4 @@
+import type { MplusAlt } from '../../characters/account-alts.service.js';
 import type { RaiderIoRegion } from '../../raiderio/raiderio.constants.js';
 
 /** Raider.io's base profile, sent with every answer whatever was asked. */
@@ -20,6 +21,15 @@ export interface PveCharacterBase {
   realm: string;
   region: string;
   thumbnailUrl: string | null;
+  /**
+   * Blizzard's renders, as on `/pvp/character`: `avatar` is `thumbnailUrl`,
+   * `mainRaw` the full-body render beside it on Blizzard's render host. Worked
+   * out from the URL, not asked of Blizzard, so `mainRaw` may not exist for
+   * every character: fall back to the avatar when it fails to load. Null when
+   * there is no thumbnail; `mainRaw` null when the thumbnail is not a Blizzard
+   * avatar. Added per answer, not cached.
+   */
+  media?: { avatar: string; mainRaw: string | null } | null;
   achievementPoints: number | null;
   /** Raider.io's banner art for the profile, e.g. `classbanner_shaman1`. */
   profileBanner: string | null;
@@ -158,6 +168,13 @@ export interface RaidBoss {
 }
 
 /**
+ * A boss as the answer shows it: with its icon (its "Mythic: <boss>"
+ * achievement's, on Blizzard's render server), null when it has none. Added
+ * as the answer is served, not cached with the kills.
+ */
+export type RaidBossWithIcon = RaidBoss & { iconUrl: string | null };
+
+/**
  * Per-boss kills from Blizzard, for every raid in the catalogue, keyed by raid
  * slug. Cached apart from the Raider.io parts: one Blizzard request serves the
  * whole page and every raid widget.
@@ -189,7 +206,7 @@ export interface PveCharacterResponse extends Partial<PveRunLists> {
    * Each boss of the raids shown, with kills per difficulty, from Blizzard.
    * Null where Blizzard cannot be asked: China, or a failure with nothing cached.
    */
-  raidBosses?: Record<string, RaidBoss[]> | null;
+  raidBosses?: Record<string, RaidBossWithIcon[]> | null;
   mythicPlusScores?: PveSeasonScores[];
   mythicPlusRanks?: Record<string, unknown> | null;
   /**
@@ -200,6 +217,26 @@ export interface PveCharacterResponse extends Partial<PveRunLists> {
    * character for that season.
    */
   previousMythicScore?: number | null;
+  /**
+   * Every answer, read from Rankwarden each time: whether the character is on
+   * a current PvP ladder in its region (always false in China). When false,
+   * the front end turns off the toggle to the PvP page.
+   */
+  hasPvPData?: boolean;
+  /**
+   * The whole page only, read from Rankwarden on every answer: the player
+   * account the character is linked to on the region's current Mythic+ board,
+   * opaque and shared by the account's characters. Null when it is on no
+   * current board or linked to no account.
+   */
+  accountId?: string | null;
+  /**
+   * The whole page only, and only when `accountId` is set: every character of
+   * the account on a current Mythic+ board, any region, with its score and best
+   * runs: this one first (`current: true`), then highest score first. Hidden
+   * players left out.
+   */
+  alts?: MplusAlt[];
   /** When the oldest Raider.io part of the answer was fetched. */
   fetchedAt: string;
   /** Served past its freshness because Raider.io could not be asked. */

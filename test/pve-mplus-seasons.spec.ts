@@ -2,7 +2,11 @@ import type { Db } from 'mongodb';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { RedisService } from '../src/redis/redis.service.js';
-import { MPLUS_SEASON_LIST_CACHE_KEY } from '../src/pve/mplus-seasons/mplus-seasons.service.js';
+import {
+  MPLUS_SEASON_LIST_CACHE_KEY,
+  MplusSeasonsService,
+  scoreColorsCacheKey,
+} from '../src/pve/mplus-seasons/mplus-seasons.service.js';
 import { PveCatalogue } from '../src/seasons/pve-catalogue.service.js';
 import {
   anonymousTokens,
@@ -40,6 +44,18 @@ const all = {
   populationFraction: 0.001,
   totalPopulation: 722549,
 };
+
+/** Raider.io's score colours: two seasons have them, one it answers 400 for. */
+const SCORE_TIERS: Record<string, { score: number; rgbHex: string }[]> = {
+  'season-mn-2': [
+    { score: 200, rgbHex: '#ffffff' },
+    { score: 4375, rgbHex: '#ff8000' },
+    { score: 2500, rgbHex: '#a335ee' },
+  ],
+  'season-tww-3': [{ score: 3000, rgbHex: '#FF8000' }],
+};
+const scoreTierRequests = () =>
+  app.upstream.requestsTo('/raiderio').filter((r) => r.path.endsWith('/score-tiers'));
 
 async function seasons(): Promise<{ status: number; body: Json }> {
   const response = await fetch(`${app.url}/pve/mplus-seasons`, {
@@ -111,6 +127,14 @@ beforeAll(async () => {
       dungeon(3, 'black-rook-hold', 'Black Rook Hold'),
     ]);
 
+  // One season archived as characters only, one as runs only.
+  await db
+    .collection('mplus_archive_characters')
+    .insertMany([{ season: 'season-mn-1', key: 'eu/kazzak/one' }]);
+  await db
+    .collection('mplus_archive_runs')
+    .insertMany([{ season: 'season-tww-3', keystoneRunId: 1 }]);
+
   await db.collection('mplus_affixes').insertMany([
     {
       id: 10,
@@ -133,6 +157,14 @@ beforeAll(async () => {
   // The catalogue's own season list in Redis first, as on a running replica:
   // the answer must not be confused with it.
   await app.app.get(PveCatalogue).mplusSeasons();
+
+  app.upstream.route((request) => {
+    if (!request.path.endsWith('/mythic-plus/score-tiers')) return undefined;
+    const tiers = SCORE_TIERS[request.query.get('season') ?? ''];
+    return tiers
+      ? { status: 200, body: tiers.map((tier) => ({ ...tier, rgbDecimal: 0 })) }
+      : { status: 400, body: { error: 'Bad Request', message: 'Unknown season' } };
+  });
 
   token = (await anonymousTokens(app)).access_token;
 });
@@ -201,6 +233,17 @@ describe('GET /pve/mplus-seasons', () => {
     });
   });
 
+  it('says which seasons the archive holds data for', async () => {
+    const { body } = await seasons();
+
+    expect(body.seasons.map((s: Json) => [s.slug, s.hasArchivedData])).toEqual([
+      // The live season: nothing archived yet.
+      ['season-mn-2', false],
+      ['season-mn-1', true],
+      ['season-tww-3', true],
+    ]);
+  });
+
   it('lists every affix, by id', async () => {
     const { body } = await seasons();
 
@@ -234,6 +277,44 @@ describe('GET /pve/mplus-seasons', () => {
 
     await redis.client.del(key);
     expect((await seasons()).body.affixes).toHaveLength(3);
+  });
+
+  it("gives each season Raider.io's score colours, highest first, kept in Redis", async () => {
+    const { body } = await seasons();
+
+    expect(Object.fromEntries(body.seasons.map((s: Json) => [s.slug, s.scoreColors]))).toEqual({
+      'season-mn-2': [
+        { score: 4375, color: '#ff8000' },
+        { score: 2500, color: '#a335ee' },
+        { score: 200, color: '#ffffff' },
+      ],
+      // None at Raider.io.
+      'season-mn-1': null,
+      'season-tww-3': [{ score: 3000, color: '#ff8000' }],
+    });
+
+    const asked = scoreTierRequests().length;
+    await seasons();
+    expect(scoreTierRequests()).toHaveLength(asked);
+    // A running season's for a day, a finished one's for 30.
+    const redis = app.app.get(RedisService);
+    const ttl = (season: string) =>
+      redis.client.ttl(redis.key('cache', scoreColorsCacheKey(season)));
+    expect(await ttl('season-mn-2')).toBeLessThanOrEqual(86_400);
+    expect(await ttl('season-tww-3')).toBeGreaterThan(86_400);
+  });
+
+  it("never asks Raider.io on the boards' reads", async () => {
+    await resetRedis(app);
+    app.upstream.reset();
+    app.upstream.route((request) =>
+      request.path.endsWith('/mythic-plus/score-tiers') ? { status: 200, body: [] } : undefined,
+    );
+
+    const service = app.app.get(MplusSeasonsService);
+    expect((await service.seasons()).seasons[0]!.scoreColors).toBeNull();
+    await service.dungeon('season-mn-2', 'black-rook-hold');
+    expect(scoreTierRequests()).toHaveLength(0);
   });
 
   it('needs an access token', async () => {

@@ -58,6 +58,12 @@ const EXAMPLE: PveCharacterResponse = {
     region: 'eu',
     thumbnailUrl:
       'https://render.worldofwarcraft.com/eu/character/tarren-mill/108/190854508-avatar.jpg',
+    media: {
+      avatar:
+        'https://render.worldofwarcraft.com/eu/character/tarren-mill/108/190854508-avatar.jpg',
+      mainRaw:
+        'https://render.worldofwarcraft.com/eu/character/tarren-mill/108/190854508-main-raw.png',
+    },
     achievementPoints: 22250,
     profileBanner: 'classbanner_shaman1',
     profileUrl: 'https://raider.io/characters/eu/tarren-mill/Stoveteacher',
@@ -103,6 +109,7 @@ const EXAMPLE: PveCharacterResponse = {
       {
         slug: 'imperator-averzian',
         name: 'Imperator Averzian',
+        iconUrl: 'https://render.worldofwarcraft.com/us/icons/56/7137507.jpg',
         kills: {
           heroic: { count: 3, lastKillAt: '2026-04-02T19:40:11.000Z' },
           mythic: { count: 6, lastKillAt: '2026-05-11T18:25:00.000Z' },
@@ -130,6 +137,47 @@ const EXAMPLE: PveCharacterResponse = {
   mythicPlusHighestLevelRuns: [RUN],
   mythicPlusWeeklyHighestLevelRuns: [RUN],
   mythicPlusPreviousWeeklyHighestLevelRuns: [],
+  hasPvPData: true,
+  accountId: 'q7Xk2mP9vR4sT1wY8zB3cD',
+  alts: [
+    {
+      region: 'us',
+      characterName: 'Bonddheals',
+      realmSlug: 'illidan',
+      realmName: 'Illidan',
+      current: false,
+      faction: 'horde',
+      season: 'season-mn-2',
+      mythicScore: 3402.7,
+      previousMythicScore: 3390.1,
+      dungeonsCovered: 8,
+      isFullyCovered: true,
+      profile: {
+        classId: 7,
+        className: 'Shaman',
+        specId: 264,
+        specName: 'Restoration',
+        raceId: 8,
+        raceName: 'Troll',
+        level: 90,
+        role: 'healer',
+      },
+      dungeonRuns: [
+        {
+          dungeon: { id: 12345, name: 'Murder Row', slug: 'murder-row', shortName: 'MR' },
+          keystoneRunId: 9876543,
+          mythicLevel: 16,
+          score: 425.3,
+          clearTimeMs: 1_820_000,
+          timeRemainingMs: 280_000,
+          numChests: 1,
+          completedAt: '2026-10-20T20:14:00.000Z',
+          specId: 264,
+          role: 'healer',
+        },
+      ],
+    },
+  ],
   fetchedAt: '2026-10-23T09:00:00.000Z',
   stale: false,
 };
@@ -156,7 +204,13 @@ export class PveCharacterController {
       "the current expansion's raids, the current season's scores, ranks and best runs. With " +
       'either or both: only those parts, plus the base profile, which every answer carries. ' +
       'Raider.io answers in English; the front end translates. Cached; `stale` is true when ' +
-      'an expired copy is served because Raider.io could not be asked.',
+      'an expired copy is served because Raider.io could not be asked. Every answer carries ' +
+      "`hasPvPData`, read from Rankwarden each time: whether the character is on its region's " +
+      'current PvP ladders (always false in China; false: turn off the PvP toggle). The whole page also ' +
+      'carries, read from Rankwarden on every answer, `accountId`: the player account the ' +
+      'character is linked to on the current Mythic+ board (null when none), and, only when ' +
+      'it is set, `alts`: every character of the account on a current board, this one first ' +
+      '(`current: true`), then highest score first, each with its score and best runs.',
   })
   @ApiZodQuery(pveCharacterQuerySchema)
   @ApiOkResponse({ description: 'The character (whole page shown).', schema: { example: EXAMPLE } })

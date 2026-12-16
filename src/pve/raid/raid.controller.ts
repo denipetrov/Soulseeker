@@ -25,8 +25,13 @@ const EXAMPLE: RaidResponse = {
     name: 'The Venomous Abyss',
     icon: '8039569',
     encounters: [
-      { id: 197163, slug: 'nekzali-the-soulcoiler', name: "Nek'zali the Soulcoiler" },
-      { id: 197164, slug: 'entombed-sentinels', name: 'Entombed Sentinels' },
+      {
+        id: 197163,
+        slug: 'nekzali-the-soulcoiler',
+        name: "Nek'zali the Soulcoiler",
+        iconUrl: 'https://render.worldofwarcraft.com/us/icons/56/7137507.jpg',
+      },
+      { id: 197164, slug: 'entombed-sentinels', name: 'Entombed Sentinels', iconUrl: null },
     ],
   },
   updatedAt: '2026-11-03T10:48:02.789Z',

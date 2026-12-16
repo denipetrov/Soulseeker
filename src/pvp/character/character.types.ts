@@ -1,4 +1,5 @@
 import type { Locale, Region } from '../../blizzard/blizzard.constants.js';
+import type { PvpAlt } from '../../characters/account-alts.service.js';
 import type { NamedRef } from '../../characters/entities/character.entity.js';
 import type { Faction } from '../seasons/pvp-season.types.js';
 import type { PvpHistoryEntry } from './pvp-history.js';
@@ -160,6 +161,24 @@ export interface PvpCharacterResponse {
   highestRatings: HighestRatings | null;
   equipment: PvpCharacterEquipment | null;
   pvpHistory: PvpHistoryEntry[];
+  /**
+   * The player account Rankwarden links the character to, read on every
+   * answer: opaque, shared by the account's characters. Null when the
+   * character is on no current ladder or linked to no account.
+   */
+  accountId: string | null;
+  /**
+   * Whether the character is on its region's current Mythic+ board in
+   * Rankwarden, read on every answer: when false, the front end turns off the
+   * toggle to the PvE page.
+   */
+  hasPvEData: boolean;
+  /**
+   * Every character of the account on a current PvP ladder, any region, with
+   * its full standing on every ladder: this one first (`current: true`), then
+   * best rating first. Hidden players left out. Only when `accountId` is set.
+   */
+  alts?: PvpAlt[];
   /** When the older of the two cached parts was fetched from Blizzard. */
   fetchedAt: string;
   /** Served past its freshness because Blizzard could not be asked (budget spent). */

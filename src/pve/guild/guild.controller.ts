@@ -38,6 +38,7 @@ const GUILD: GuildBase = {
 const SUMMARY: GuildSummaryResponse = {
   region: 'eu',
   realmSlug: 'tarren-mill',
+  guildId: 1047044,
   guild: GUILD,
   raidProgression: {
     'tier-mn-1': {
@@ -81,7 +82,14 @@ const RAID: GuildRaidEncountersResponse = {
   raid: 'tier-mn-1',
   difficulty: 'mythic',
   encounters: [
-    { slug: 'midnight-falls', name: 'Midnight Falls', defeatedAt: '2026-04-07T12:23:33.000Z' },
+    {
+      slug: 'midnight-falls',
+      name: 'Midnight Falls',
+      iconUrl: 'https://render.worldofwarcraft.com/us/icons/56/7137512.jpg',
+      defeatedAt: '2026-04-07T12:23:33.000Z',
+      worldRank: 2,
+      regionRank: 1,
+    },
   ],
   fetchedAt: '2026-10-26T09:00:00.000Z',
   stale: false,
@@ -101,6 +109,8 @@ const BOSS: GuildBossKillResponse = {
     isSuccess: true,
     itemLevelEquippedAvg: 279.7,
   },
+  pulls: 412,
+  vantusCount: 20,
   roster: [{ character: { id: 167927464, name: 'Gingipumper' }, vantus: true }],
   fetchedAt: '2026-10-26T09:00:00.000Z',
   stale: false,
@@ -126,9 +136,12 @@ export class GuildController {
     description:
       'Without options: the summary — the current expansion’s progression and rankings, and ' +
       'the members of ranks 0 and 1. `showFullRoster=true`: every member, never cached. ' +
-      '`raidEncounters` + `difficulty`: the bosses of that raid the guild killed, with when. ' +
-      'Adding `boss`: the guild’s kill of that boss with its full roster, as Raider.io returns ' +
-      'it; `kill` is null when the guild has not killed it. One widget per call: other ' +
+      '`raidEncounters` + `difficulty`: the bosses of that raid the guild killed, with when, ' +
+      'and the guild’s `worldRank` and `regionRank` on each boss’s board (null below the top ' +
+      '50 Rankwarden keeps). Adding `boss`: the guild’s kill of that boss with its full ' +
+      'roster, as Raider.io returns it, plus `pulls` (from Rankwarden’s raid boards, top 100; ' +
+      'null when not on them) and `vantusCount`; `kill` is null when the guild has not killed ' +
+      'it. One widget per call: other ' +
       'combinations are a 400.',
   })
   @ApiZodQuery(guildQuerySchema)

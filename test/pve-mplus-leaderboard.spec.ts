@@ -126,7 +126,7 @@ beforeAll(async () => {
     );
 
   await db.collection('mplus_characters').insertMany([
-    character(LIVE, 'eu', 4000, 'arcane'),
+    { ...character(LIVE, 'eu', 4000, 'arcane'), accountId: 'q7Xk2mP9vR4sT1wY8zB3cD' },
     // Runs missing a dungeon: still on the board, flagged.
     character(LIVE, 'us', 3900, 'holy', false),
     character(LIVE, 'kr', 3800, 'fire'),
@@ -186,6 +186,7 @@ describe('GET /pve/mplus-leaderboard', () => {
       mythicScore: 4000,
       previousMythicScore: 3990,
       isFullyCovered: true,
+      accountId: 'q7Xk2mP9vR4sT1wY8zB3cD',
       profile: {
         classId: 8,
         className: 'Mage',

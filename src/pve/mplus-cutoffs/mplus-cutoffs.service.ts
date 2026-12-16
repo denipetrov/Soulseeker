@@ -1,9 +1,7 @@
-import { BadGatewayException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
-import { BudgetSpentException } from '../../common/quota/budget-spent.exception.js';
-import { budgetErrorOf } from '../../common/quota/request-budget.js';
-import { describeError } from '../../common/utils/errors.js';
+import { upstreamFailure } from '../../common/quota/budget-spent.exception.js';
 import type { Env } from '../../config/env.schema.js';
 import { RaiderIoMythicPlusApi } from '../../raiderio/mythic-plus.api.js';
 import type { RaiderIoCutoffAnalysisPayload } from '../../raiderio/schemas/cutoff-analysis.schema.js';
@@ -64,13 +62,9 @@ export class MplusCutoffsService {
     try {
       return await this.mythicPlus.getCutoffAnalysis(season, region);
     } catch (error) {
-      const spent = budgetErrorOf(error);
-      if (spent) {
-        this.logger.warn(`Cutoffs ${season}/${region} not fetched: ${spent.message}`);
-        throw new BudgetSpentException('Raider.io', 'this cutoff analysis');
-      }
-      this.logger.warn(`Cutoffs ${season}/${region} not fetched: ${describeError(error)}`);
-      throw new BadGatewayException('Raider.io could not be reached; retry later.');
+      const failure = upstreamFailure('Raider.io', 'this cutoff analysis', error);
+      this.logger.warn(`Cutoffs ${season}/${region} not fetched: ${failure.reason}`);
+      throw failure.exception;
     }
   }
 }

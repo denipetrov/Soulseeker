@@ -5,7 +5,8 @@ import { APP_GUARD } from '@nestjs/core';
 import type { Env } from '../config/env.schema.js';
 import { RedisService } from '../redis/redis.service.js';
 import { AccessTokenGuard } from './access-token.guard.js';
-import { OIDC_PROVIDER, SIGNING_KEYS } from './auth.constants.js';
+import { battleNetIdOf, OIDC_PROVIDER, SIGNING_KEYS } from './auth.constants.js';
+import { BattleNetAccounts } from './bnet/bnet-accounts.store.js';
 import { AccountService } from './oidc/account.service.js';
 import { IssuancePolicy } from './oidc/issuance-policy.service.js';
 import { createOidcProvider } from './oidc/oidc-provider.factory.js';
@@ -22,6 +23,7 @@ import { SessionController } from './session.controller.js';
   controllers: [SessionController],
   providers: [
     AccountService,
+    BattleNetAccounts,
     IssuancePolicy,
     {
       provide: SIGNING_KEYS,
@@ -31,18 +33,30 @@ import { SessionController } from './session.controller.js';
     },
     {
       provide: OIDC_PROVIDER,
-      inject: [ConfigService, RedisService, AccountService, IssuancePolicy, SIGNING_KEYS],
+      inject: [
+        ConfigService,
+        RedisService,
+        AccountService,
+        IssuancePolicy,
+        SIGNING_KEYS,
+        BattleNetAccounts,
+      ],
       useFactory: (
         config: ConfigService<Env, true>,
         redis: RedisService,
         accounts: AccountService,
         policy: IssuancePolicy,
         keys: SigningKeys,
-      ) => createOidcProvider(config, redis, accounts, policy, keys),
+        battleNet: BattleNetAccounts,
+      ) =>
+        createOidcProvider(config, redis, accounts, policy, keys, async (accountId) => {
+          const battleNetId = battleNetIdOf(accountId);
+          if (battleNetId !== null) await battleNet.forget(battleNetId);
+        }),
     },
     { provide: APP_GUARD, useClass: AccessTokenGuard },
     { provide: APP_GUARD, useClass: RateLimitGuard },
   ],
-  exports: [OIDC_PROVIDER],
+  exports: [OIDC_PROVIDER, BattleNetAccounts],
 })
 export class AuthModule {}

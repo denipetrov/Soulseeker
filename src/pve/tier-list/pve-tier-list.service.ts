@@ -6,7 +6,7 @@ import type { MplusCharacterDocument } from '../../characters/entities/mplus-cha
 import type { Env } from '../../config/env.schema.js';
 import { Collections, MplusBoardIndexes } from '../../database/collections.js';
 import { MongoService } from '../../database/mongo.service.js';
-import { ALL_SPECS, classSlugOf, specSlugOf } from '../../pvp/specs.js';
+import { allSpecs, classSlugOf, specSlugOf } from '../../pvp/specs.js';
 import {
   scoreTierList,
   TOP_ROWS,
@@ -21,10 +21,13 @@ import { CURRENT_SEASON, MplusSeasonResolver } from '../shared/mplus-season.reso
 import type { PveTierListQuery } from './dto/pve-tier-list-query.dto.js';
 import type { PveTierListResponse } from './pve-tier-list.types.js';
 
-/** Keystone Master: the Mythic+ counterpart of the PvP tier list's 1500 rating. */
+/**
+ * Keystone Master: the Mythic+ counterpart of the PvP tier list's 1500 rating.
+ * The season's own Keystone Master score is used (`keystoneMasterScore`, from
+ * Raider.io's keystone-title cutoffs), so a season that rescales scores moves
+ * the floor with it; this is the fallback where none is recorded.
+ */
 export const MPLUS_MIN_SCORE = 2_000;
-
-const LISTED = new Set(ALL_SPECS.map((entry) => `${entry.class}-${entry.spec}`));
 
 /**
  * How good each spec is in the current Mythic+ season, as S to D tiers, by the
@@ -37,14 +40,16 @@ const LISTED = new Set(ALL_SPECS.map((entry) => `${entry.class}-${entry.spec}`))
  * - the top 5,000 characters' class and spec — through `mplus_score_board`,
  *   the regions merged in score order on `world` — every character, as the
  *   leaderboard lists them (all are fully covered at that depth);
- * - every **fully covered** character at or above Keystone Master (2000),
+ * - every **fully covered** character at or above the season's Keystone
+ *   Master score (2000 so far; `MPLUS_MIN_SCORE` when the season has none),
  *   grouped by spec with count and mean score, through `mplus_covered_board`.
  *   A partially covered character's score is a partial sum (443 on average
  *   over one dungeon, against 3,691 over all eight), so counting them would
  *   rank specs by Rankwarden's coverage, not by how they play.
  *
- * Every spec of `ALL_SPECS` is listed; a spec the data has that the list does
- * not is scored too, and logged. Cached for `TIER_LIST_CACHE_TTL_SECONDS`.
+ * Every spec of the spec table (`allSpecs`) is listed; a class or spec id the
+ * table lacks cannot be named, so it is logged and left out. Cached for
+ * `TIER_LIST_CACHE_TTL_SECONDS`.
  */
 @Injectable()
 export class PveTierListService {
@@ -83,6 +88,8 @@ export class PveTierListService {
   private async compute(region: string, season: string): Promise<PveTierListResponse | null> {
     const characters = this.mongo.collection<MplusCharacterDocument>(Collections.MplusCharacters);
     const scope = region === WORLD ? 'world' : 'region';
+    const seasonEntry = await this.catalogue.mplusSeason(season);
+    const minScore = seasonEntry?.keystoneMasterScore ?? MPLUS_MIN_SCORE;
     const inRegion: Filter<MplusCharacterDocument> =
       region === WORLD
         ? { region: { $in: [...RAIDERIO_REGIONS] } }
@@ -90,11 +97,11 @@ export class PveTierListService {
     const covered: Filter<MplusCharacterDocument> = {
       season,
       isFullyCovered: true,
-      mythicScore: { $gte: MPLUS_MIN_SCORE },
+      mythicScore: { $gte: minScore },
     };
     if (region !== WORLD) covered.region = inRegion.region;
 
-    const [top, grouped, seasonEntry] = await Promise.all([
+    const [top, grouped] = await Promise.all([
       characters
         .find(
           { season, ...inRegion },
@@ -121,35 +128,41 @@ export class PveTierListService {
           { hint: MplusBoardIndexes.live.covered[scope] },
         )
         .toArray(),
-      this.catalogue.mplusSeason(season),
     ]);
 
-    const refs: SpecRef[] = top.map(({ profile }) => ({
-      class: classSlugOf(profile.classId),
-      spec: specSlugOf(profile.specId),
-    }));
+    // Rankwarden stores ids, not slugs: an id the spec table lacks cannot be
+    // scored, so it is logged rather than dropped unseen.
+    const unknown = new Set<string>();
+    const slugsOf = (classId: number, specId: number | null) => {
+      const cls = classSlugOf(classId);
+      const spec = specSlugOf(specId);
+      if (specId !== null && (!cls || !spec)) unknown.add(`${classId}/${specId}`);
+      return { cls, spec };
+    };
+    const refs: SpecRef[] = top.map(({ profile }) => {
+      const { cls, spec } = slugsOf(profile.classId, profile.specId);
+      return { class: cls, spec };
+    });
     const groups: SpecGroup[] = grouped.flatMap(({ _id, count, avg }) => {
-      const cls = classSlugOf(_id.classId);
-      const spec = specSlugOf(_id.specId);
+      const { cls, spec } = slugsOf(_id.classId, _id.specId);
       return cls && spec ? [{ class: cls, spec, count, averageRating: avg }] : [];
     });
-
-    const specs = scoreTierList(refs, groups, ALL_SPECS, MPLUS_MIN_SCORE);
-    if (specs.length === 0) return null;
-
-    const unlisted = specs.map((s) => `${s.class}-${s.spec}`).filter((key) => !LISTED.has(key));
-    if (unlisted.length > 0) {
+    if (unknown.size > 0) {
       this.logger.warn(
-        `${region} ${season} has specs missing from src/pvp/specs.ts: ${unlisted.join(', ')}`,
+        `${region} ${season} has class/spec ids missing from the spec table, not scored: ` +
+          [...unknown].join(', '),
       );
     }
+
+    const specs = scoreTierList(refs, groups, allSpecs(), minScore);
+    if (specs.length === 0) return null;
 
     return {
       region,
       season,
       seasonName: seasonEntry?.name ?? null,
       computedAt: new Date().toISOString(),
-      minScore: MPLUS_MIN_SCORE,
+      minScore,
       topRows: refs.length,
       topClassified: refs.filter((ref) => ref.class && ref.spec).length,
       classified: groups.reduce((sum, group) => sum + group.count, 0),

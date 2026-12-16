@@ -78,8 +78,14 @@ export async function bootTestApp(
     BLIZZARD_API_HOST_TEMPLATE: `${fakeUrl}/blizzard/{region}`,
     RAIDERIO_API_BASE_URL: `${fakeUrl}/raiderio`,
     RANKWARDEN_BASE_URL: `${fakeUrl}/rankwarden`,
+    FORUM_BASE_URL: `${fakeUrl}/forum`,
+    TWITCH_API_BASE_URL: `${fakeUrl}/twitch/helix`,
+    TWITCH_AUTH_URL: `${fakeUrl}/twitch/oauth2/token`,
     TURNSTILE_VERIFY_URL: `${fakeUrl}/turnstile`,
     CORS_ORIGINS: TEST_ORIGIN,
+    // Its start-up pass would ask the fake Blizzard in every test; its spec runs it by hand.
+    BOSS_ICONS_ENABLED: 'false',
+    SPECS_ENABLED: 'false',
     ...options.env,
   };
 

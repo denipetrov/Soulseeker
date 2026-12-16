@@ -20,7 +20,7 @@ Every API call needs an OAuth 2.0 access token, which Soulseeker issues itself.
 | --- | --- |
 | Runtime | Node 24, NestJS 12, TypeScript (ESM) |
 | Reads | MongoDB `rankwarden`, as the read-only `rankwarden_backend` user |
-| Writes | Redis (cache, budgets, rate limits, OAuth state); Rankwarden's two sync endpoints |
+| Writes | Redis (cache, budgets, rate limits, OAuth state, boss icons); Rankwarden's two sync endpoints |
 | Upstreams | Blizzard Profile API and Raider.io, **with Soulseeker's own credentials and budget** |
 | Auth | OAuth 2.0 server at `/oidc`; anonymous sessions now, Battle.net login later |
 | Hosting | DigitalOcean Kubernetes, namespace `soulseeker`, 2–6 replicas behind the Gateway API, public at `api.rankwarden.gg` |
@@ -94,7 +94,8 @@ Outside production, **http://localhost:3001/docs** documents every route.
    Cloudflare Turnstile token.
 2. Every API call carries `Authorization: Bearer <access token>`, an ES256 JWT that is
    checked locally. It lives 10 minutes and is renewed with the refresh token, which
-   rotates on every use.
+   rotates on every use and works once: a second use (another tab refreshing at the same
+   moment) gets `invalid_grant`, and that tab should take the tokens the first one stored.
 3. Each call is rate-limited per session and per IP, in Redis, so every replica shares the
    count.
 4. Query parameters are validated. A bad one answers 400 and lists every problem.
@@ -106,61 +107,85 @@ Outside production, **http://localhost:3001/docs** documents every route.
 
 ## Endpoints
 
-All need a token except health and `/oidc`. Full parameters and responses are in the
+All need a token except health, `/oidc` and the Battle.net login redirects
+(`/auth/bnet/*`). Full parameters and responses are in the
 [handbook](https://claude.ai/artifact/NinpdHpweHpZmjF6N5kmxv).
 
 **Platform**
 
 | Route | Purpose |
 | --- | --- |
-| `POST /oidc/token` | Anonymous grant and `refresh_token` grant (Origin-checked, rate-limited) |
+| `POST /oidc/token` | Anonymous grant, `authorization_code` (Battle.net login, PKCE) and `refresh_token` grant (Origin-checked; the anonymous grant rate-limited) |
+| `GET /oidc/auth` | Starts a Battle.net login: through `/auth/bnet/login/:uid` to Battle.net and back by `/auth/bnet/callback` |
 | `GET /oidc/.well-known/openid-configuration`, `/oidc/jwks` | Discovery and public keys |
 | `POST /oidc/token/revocation` | Revoke a refresh token (logout) |
-| `GET /session` | Who the token says the caller is |
+| `GET /session` | Who the token says the caller is; the BattleTag for a Battle.net login |
+| `GET /me/characters` | The logged-in user's WoW characters in us, eu, kr and tw (scope `account`; 403 for anonymous tokens), each with its current PvP and Mythic+ standing from Rankwarden, or `accessible: false` when Rankwarden has neither. Also links them to the account in Rankwarden |
 | `GET /health`, `GET /health/ready` | Liveness; readiness (503 if MongoDB or Redis is down) |
-| `GET /search/suggestions?type=pvp&q=biba` | Name suggestions while typing: PvP characters, or Mythic+ characters and guilds |
+| `GET /search/suggestions?type=pvp&q=biba` | Name suggestions while typing: PvP characters, or Mythic+ characters and guilds (with their `id`) |
 
 **PvP**
 
 | Route | Purpose |
 | --- | --- |
-| `GET /pvp/seasons` | Every PvP season, newest first: per region its dates, live/final flags and 3v3 and RBG title cutoffs |
+| `GET /pvp/seasons` | Every PvP season, newest first: per region its dates, live/final flags, ladder families (`brackets`) and 3v3 and RBG title cutoffs |
+| `GET /pvp/season-rewards?season=42&includeSeasons=true` | One season's titles and mounts by achievement, Vicious mounts, and Gladiator and Elite sets, arsenals and tabards (default: the newest); `includeSeasons=true` adds every season, for a picker |
 | `GET /pvp/leaderboard?region=eu&seasonId=42&bracket=3v3&page=1` | A ladder page, live or archived; optional `class`/`spec`, or `role`/`subRole` |
 | `GET /pvp/cutoffs?region=eu&bracket=shuffle` | Title cutoffs and how many of each spec reach them, optionally for one `role`/`subRole`; with `class`+`spec`, the characters |
 | `GET /pvp/tier-list?region=eu&bracket=shuffle` | Every spec scored 0–100 and ranked S to D; tanks × 0.5 in arena (kept in D unless an outlier), tanks × 1.3 and healers × 1.1 in RBG and Blitz |
 | `GET /pvp/hero-talents?region=world&bracket=3v3&top=50` | Hero talent trees of each spec's top players |
 | `GET /pvp/spec-representation?region=eu&bracket=3v3&rating=2100&date=latest` | Spec shares at a rating on one day; `returnAvailableDates=true` for the calendar (the last 30 days with data) |
 | `GET /pvp/spec-representation/history?region=eu&bracket=shuffle&rating=2100` | The last 31 days of spec shares |
-| `GET /pvp/character?region=us&realmSlug=tichondrius&characterName=Petkick` | One character from Blizzard; syncs ratings to Rankwarden |
+| `GET /pvp/character?region=us&realmSlug=tichondrius&characterName=Petkick` | One character from Blizzard; syncs ratings to Rankwarden. `hasPvEData` (on a current Mythic+ board), `accountId` and, when linked, `alts` (every PvP character of the account, each with its full standing on every ladder) |
+| `POST /pvp/favorites` `{ characters: [{ region, realmSlug, characterName }] }` | Up to 50 favorite characters, from Rankwarden: profile and every rated ladder this season; `notFound` for the rest |
 
 Every PvP board also takes `region=world`: all regions together.
 
 **Role filters.** `/pvp/leaderboard`, `/pvp/cutoffs` and `/pve/mplus-leaderboard` take
 `role` (`tank`, `healer`, `dps`) and `subRole` (`melee`, `ranged`, damage dealers only).
-They work with or without `class`, never with `spec`. Each spec's role comes from
-`@denipetrov/spirit-link` (`SPECIALIZATIONS`, 0.6.0).
+They work with or without `class`, never with `spec`. Classes, specs and roles come from
+Blizzard, read daily into Redis (`SpecsJob`), so a new class or spec needs no deploy;
+melee and ranged come from `@denipetrov/spirit-link` (`SPECIALIZATIONS`, 0.6.0), which
+Blizzard does not say.
 Example: `/pvp/leaderboard?region=us&seasonId=42&bracket=shuffle&subRole=melee`.
 
 **Ids.** Wherever an answer names a class, spec, race or hero talent tree, it also carries
 Blizzard's id (`classId`, `specId`, `raceId`, `heroTalentId`), the same on PvP and PvE.
+Races Blizzard adds are read by the same daily job.
 
 **PvE**
 
 | Route | Purpose |
 | --- | --- |
-| `GET /pve/character?region=us&realmSlug=illidan&characterName=Bondd` | One character from Raider.io (whole page, or `raidProgression` / `mplusSeasonScore`); syncs runs |
-| `GET /pve/guild?region=eu&realmSlug=tarren-mill&guildName=Echo` | One guild widget: summary, `showFullRoster`, a raid, or one boss kill |
-| `GET /pve/raids` | Every catalogued raid |
+| `GET /pve/character?region=us&realmSlug=illidan&characterName=Bondd` | One character from Raider.io (whole page, or `raidProgression` / `mplusSeasonScore`); syncs runs. `hasPvPData` (on a current PvP ladder); the whole page has `accountId` and, when linked, `alts` (every Mythic+ character of the account, with score and best runs) |
+| `GET /pve/guild?region=eu&realmSlug=tarren-mill&guildName=Echo` | One guild widget: summary (with `guildId`), `showFullRoster`, a raid, or one boss kill |
+| `POST /pve/favorites` `{ characters: [...], guilds: [1047044] }` | Up to 50 favorite characters (as on PvP) and 50 guilds (by id), from Rankwarden: each character's current Mythic+ standing, each guild's standing on the current raid's boards |
+| `GET /pve/raids` | Every catalogued raid, each boss with its `iconUrl`; the raid in progress marked `current`, re-releases with their `originalSlug` |
 | `GET /pve/raid?raidSlug=current&region=world&difficulty=mythic` | One raid's top 100 guilds |
 | `GET /pve/bosses?region=world&raidSlug=current&top=10` | The first guilds to kill each boss |
-| `GET /pve/mplus-seasons` | Every Mythic+ season with dungeons and cutoffs, and every affix |
+| `GET /pve/mplus-seasons` | Every Mythic+ season with dungeons, cutoffs, `hasArchivedData` and Raider.io's score colours, and every affix |
 | `GET /pve/mplus-leaderboard?region=world&season=current&class=mage&spec=arcane` | Mythic+ characters by score, paged; optional `class`/`spec`, or `role`/`subRole` |
 | `GET /pve/mplus-runs?region=world&season=current&dungeon=murder-row` | Mythic+ runs by score, paged |
 | `GET /pve/mplus-run?keystoneRunId=19324786` | One run's details and roster, from Raider.io |
 | `GET /pve/mplus-compositions?region=world&top=1000` | The 50 most played party compositions |
 | `GET /pve/spec-representation?region=world&dungeonSlug=all&season=current` | Spec shares in a season's best runs |
-| `GET /pve/tier-list?region=world` | Every Mythic+ spec scored 0–100 and ranked S to D |
+| `GET /pve/tier-list?region=world` | Every Mythic+ spec scored 0–100 and ranked S to D, over characters at or above the season's Keystone Master score (`minScore`) |
 | `GET /pve/mplus-cutoffs?region=world&season=current` | Percentile cutoffs, day by day (Raider.io) |
+| `GET /pve/season-rewards?season=season-mn-2&includeSeasons=true&raid=current&includeRaids=true` | One Mythic+ season's titles and mounts, by achievement (default: the newest); `includeSeasons=true` adds every season, for a picker. `raid` (a slug or `current`) adds what a raid awards: titles and other achievement rewards, Ahead of the Curve and Cutting Edge, boss mounts; `includeRaids=true` adds every raid with rewards |
+
+**News**
+
+| Route | Purpose |
+| --- | --- |
+| `GET /news/forum-posts?page=1&pageSize=20&categoryId=171` | Blizzard's latest forum posts (Blue Tracker), previews, newest first, paged |
+| `GET /news/forum-post?id=31190437` | One of those posts in full (HTML and Markdown), from the forum, cached for an hour |
+| `GET /news/categories` | The forum's categories (name, slug, parent, colours), to name a post's `categoryId`, cached for a day |
+
+**Twitch**
+
+| Route | Purpose |
+| --- | --- |
+| `GET /twitch/streams?locale=de_DE&featured=login1,login2` | The 10 live World of Warcraft streams with the most viewers in the site's language, English filling the rest; live featured streamers first |
 
 **Hidden players and guilds**
 
@@ -182,6 +207,10 @@ To get the admin key in the cluster:
 | Route | Purpose |
 | --- | --- |
 | `GET /i18n/names?locale=de_DE` | Class, spec, race, hero talent, affix, dungeon, raid and boss names in one language, from Blizzard, for translating what Raider.io sends in English |
+| `GET /classes-and-specs?locale=de_DE` | Every class (colour, icon) with its playable specs (role, sub-role, icon) and each spec's two hero talent trees: exactly what the `class` and `spec` filters accept |
+| `GET /races?locale=de_DE` | Every race by Blizzard id, with faction, allied-race flag and playable classes |
+| `GET /expansions?locale=de_DE` | Every expansion, newest first: `id` as `expansionId` elsewhere (11 Midnight), the journal id and the name (Blizzard's; European languages keep the English titles) |
+| `GET /pvp/tiers?locale=de_DE` | The rated PvP tiers (Unranked … Elite) of each ladder family, with their rating bands |
 
 Raider.io answers in English only. The front end translates PvE names by looking them up
 by the ids and slugs every answer carries. `/pvp/character` is already translated: it takes
@@ -225,14 +254,18 @@ src/
   common/                     logging, health, upstream budgets, validation pipe, utils
   database/                   read-only MongoDB; Rankwarden's collection and index names
   redis/                      connection, cache, refresh cooldown
-  auth/                       OAuth server, access-token and rate-limit guards
+  auth/                       OAuth server, access-token and rate-limit guards;
+                              bnet/: Battle.net login and /me/*
   blizzard/  raiderio/        upstream clients and their response schemas
   rankwarden/                 sync client and mirrored request schemas
   seasons/                    current seasons, raid and Mythic+ catalogue
   search/                     /search/suggestions
-  pvp/                        PvP endpoints; specs.ts lists every class and spec
+  pvp/                        PvP endpoints; specs.ts holds the class and spec table
+  specs/                      SpecsJob: Blizzard's classes, specs, races, expansions and PvP tiers, daily; /classes-and-specs, /races, /expansions, /pvp/tiers
   pve/                        PvE endpoints; shared/ holds the season resolver and guild join
   localization/               /i18n/names: translated game names from Blizzard
+  news/                       /news/*: Blue Tracker posts (forum_posts) and the forum client
+  twitch/                     /twitch/streams: the live streams widget, Twitch Helix client
   hidden/                     POST /admin/hidden, and the hidden list every reader checks
   health/  docs/              health endpoints; Swagger
 test/                         integration suite and its harness (test/support/)

@@ -20,6 +20,10 @@ import {
 import { GuildRefs, type GuildRef } from '../shared/guild-refs.service.js';
 import { CURRENT_RAID, type BossesQuery } from './dto/bosses-query.dto.js';
 import type { BossEntry, BossRanking, BossRaid, BossesResponse } from './bosses.types.js';
+import { startEarly } from '../../common/utils/start-early.js';
+
+/** The board as Redis holds it: the bosses without their icons, added as it is served. */
+type CachedBosses = Pick<BossesResponse, 'difficulty'> & { bosses: Omit<BossEntry, 'iconUrl'>[] };
 
 /**
  * The first guilds to kill each boss of a raid, from Rankwarden's `bosses`,
@@ -86,20 +90,22 @@ export class BossesService {
       query.bossSlug ?? '-',
       query.difficulty ?? '-',
     ].join(':');
+    // Hidden guilds off every board as it is served, before `top` cuts it;
+    // the list is read alongside the boards.
+    const hiddenRead = startEarly(this.hidden.current());
     const cached = await this.cache.getOrLoad(
       key,
       () => this.load(raid, encounters, query.region, query.difficulty ?? null),
       this.cacheTtlSeconds,
     );
-
-    // Hidden guilds off every board as it is served, before `top` cuts it.
-    const hidden = await this.hidden.current();
+    const hidden = await hiddenRead;
 
     return {
       region: query.region,
       difficulty: cached!.difficulty,
       bosses: cached!.bosses.map((boss) => ({
         ...boss,
+        iconUrl: encounters.find((encounter) => encounter.slug === boss.bossSlug)?.iconUrl ?? null,
         bossRankings: boss.bossRankings
           .filter((ranking) => !hidden.isGuildHidden(ranking.guild.id))
           .slice(0, query.top),
@@ -112,7 +118,7 @@ export class BossesService {
     encounters: RaidEncounter[],
     region: string,
     difficulty: BossDifficulty | null,
-  ): Promise<Pick<BossesResponse, 'difficulty' | 'bosses'>> {
+  ): Promise<CachedBosses> {
     const difficulties = difficulty ? [difficulty] : BOSS_DIFFICULTIES;
     const docs = await this.mongo
       .collection<BossDocument>(Collections.Bosses)
@@ -160,7 +166,7 @@ export class BossesService {
       expansionId: raid.expansionId,
     };
 
-    const bosses: BossEntry[] = chosen.map(({ encounter, doc, board }) => ({
+    const bosses: CachedBosses['bosses'] = chosen.map(({ encounter, doc, board }) => ({
       bossName: doc?.name ?? encounter.name,
       bossSlug: encounter.slug,
       raid: raidRef,

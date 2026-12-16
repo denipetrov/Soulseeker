@@ -8,6 +8,7 @@ import {
   dungeonSlugOf,
   fullFields,
   fullPartOf,
+  mediaOf,
   raidPartOf,
   responseOf,
   roleOf,
@@ -141,8 +142,8 @@ const RAIDS: CatalogueRaid[] = [
     starts: {},
     ends: {},
     encounters: [
-      { id: 3176, slug: 'imperator-averzian', name: 'Imperator Averzian' },
-      { id: 3177, slug: 'vorasius', name: 'Vorasius' },
+      { id: 3176, slug: 'imperator-averzian', name: 'Imperator Averzian', iconUrl: null },
+      { id: 3177, slug: 'vorasius', name: 'Vorasius', iconUrl: null },
     ],
   },
 ];
@@ -151,6 +152,7 @@ const extras = (overrides: Partial<AnswerExtras> = {}): AnswerExtras => ({
   mplusSeasons: SEASONS,
   bossRaids: [],
   bosses: null,
+  bossIcons: {},
   ...overrides,
 });
 
@@ -192,6 +194,8 @@ describe('the whole page', () => {
         gender: 'female',
         realm: 'Demon Soul',
         thumbnailUrl: 'https://render/avatar.jpg',
+        // Not a Blizzard render: nothing to work the full body out from.
+        media: { avatar: 'https://render/avatar.jpg', mainRaw: null },
         achievementPoints: 39050,
         profileBanner: 'alliancebanner1',
         profileUrl: 'https://raider.io/characters/us/demon-soul/Manongauz',
@@ -275,14 +279,19 @@ describe('the whole page', () => {
     expect(response.mythicPlusPreviousWeeklyHighestLevelRuns).toEqual([]);
   });
 
-  it('shows the current raids’ bosses, or null when Blizzard could not be asked', () => {
+  it('shows the current raids’ bosses with their icons, or null when Blizzard could not be asked', () => {
     const bosses = bossesPartOf({ expansions: [] }, RAIDS, NOW);
+    const icon = 'https://render.worldofwarcraft.com/us/icons/56/7137507.jpg';
 
     const withBosses = responseOf(
       'us',
       'demon-soul',
       { full: fullPartOf(PAYLOAD, NOW) },
-      extras({ bossRaids: ['tier-mn-1'], bosses }),
+      extras({
+        bossRaids: ['tier-mn-1'],
+        bosses,
+        bossIcons: { 'tier-mn-1/imperator-averzian': icon },
+      }),
       false,
     );
     const without = responseOf(
@@ -293,7 +302,14 @@ describe('the whole page', () => {
       false,
     );
 
-    expect(withBosses.raidBosses).toEqual({ 'tier-mn-1': bosses.raids['tier-mn-1'] });
+    expect(withBosses.raidBosses).toEqual({
+      'tier-mn-1': bosses.raids['tier-mn-1']!.map((boss) => ({
+        ...boss,
+        iconUrl: boss.slug === 'imperator-averzian' ? icon : null,
+      })),
+    });
+    // The cached part itself carries no icons.
+    expect(bosses.raids['tier-mn-1']![0]).not.toHaveProperty('iconUrl');
     expect(without.raidBosses).toBeNull();
   });
 });
@@ -418,9 +434,9 @@ describe('raid bosses', () => {
         starts: {},
         ends: {},
         encounters: [
-          { id: 1, slug: 'sikran', name: 'Sikran' },
-          { id: 2, slug: 'one-armed-bandit', name: 'One-Armed Bandit' },
-          { id: 3, slug: 'dimensius', name: 'Dimensius' },
+          { id: 1, slug: 'sikran', name: 'Sikran', iconUrl: null },
+          { id: 2, slug: 'one-armed-bandit', name: 'One-Armed Bandit', iconUrl: null },
+          { id: 3, slug: 'dimensius', name: 'Dimensius', iconUrl: null },
         ],
       },
     ];
@@ -548,5 +564,31 @@ describe('the Rankwarden sync payload', () => {
     ).toBe('kings-rest');
     expect(dungeonSlugOf('https://raider.io/characters/us/demon-soul/Manongauz')).toBeNull();
     expect(dungeonSlugOf(undefined)).toBeNull();
+  });
+});
+
+describe('mediaOf', () => {
+  const base = 'https://render.worldofwarcraft.com/eu/character/tarren-mill/108/190854508';
+
+  it("puts Blizzard's full-body render beside the avatar", () => {
+    expect(mediaOf(`${base}-avatar.jpg`)).toEqual({
+      avatar: `${base}-avatar.jpg`,
+      mainRaw: `${base}-main-raw.png`,
+    });
+  });
+
+  it('keeps a query string', () => {
+    expect(mediaOf(`${base}-avatar.jpg?alt=/wow/static/x.jpg`)?.mainRaw).toBe(
+      `${base}-main-raw.png?alt=/wow/static/x.jpg`,
+    );
+  });
+
+  it('gives no full body for another host or render, and nothing without a thumbnail', () => {
+    expect(mediaOf('https://cdn.raiderio.net/images/avatar.jpg')).toEqual({
+      avatar: 'https://cdn.raiderio.net/images/avatar.jpg',
+      mainRaw: null,
+    });
+    expect(mediaOf(`${base}-inset.jpg`)?.mainRaw).toBeNull();
+    expect(mediaOf(null)).toBeNull();
   });
 });

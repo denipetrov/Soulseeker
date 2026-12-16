@@ -277,12 +277,49 @@ export const envSchema = z.object({
     'data/wow/playable-specialization/index',
     [],
   ),
+  /** One specialization's class, role and hero talent trees, for the spec table (`SpecsJob`). */
+  BLIZZARD_PATH_PLAYABLE_SPECIALIZATION: pathTemplate(
+    'data/wow/playable-specialization/{specializationId}',
+    ['specializationId'],
+  ),
   BLIZZARD_PATH_PLAYABLE_RACES: pathTemplate('data/wow/playable-race/index', []),
+  /** One race's faction, allied-race flag and classes, for `GET /races` (`SpecsJob`). */
+  BLIZZARD_PATH_PLAYABLE_RACE: pathTemplate('data/wow/playable-race/{raceId}', ['raceId']),
   BLIZZARD_PATH_TALENT_TREES: pathTemplate('data/wow/talent-tree/index', []),
   BLIZZARD_PATH_KEYSTONE_AFFIXES: pathTemplate('data/wow/keystone-affix/index', []),
   BLIZZARD_PATH_KEYSTONE_DUNGEONS: pathTemplate('data/wow/mythic-keystone/dungeon/index', []),
   BLIZZARD_PATH_JOURNAL_INSTANCES: pathTemplate('data/wow/journal-instance/index', []),
   BLIZZARD_PATH_JOURNAL_ENCOUNTERS: pathTemplate('data/wow/journal-encounter/index', []),
+  // Expansions, for `GET /expansions` (`SpecsJob`): the journal's tiers, each
+  // tier's instances, and an instance's home expansion, which tells a real
+  // expansion from the "Current Season" tier.
+  BLIZZARD_PATH_JOURNAL_EXPANSIONS: pathTemplate('data/wow/journal-expansion/index', []),
+  BLIZZARD_PATH_JOURNAL_EXPANSION: pathTemplate('data/wow/journal-expansion/{expansionId}', [
+    'expansionId',
+  ]),
+  BLIZZARD_PATH_JOURNAL_INSTANCE: pathTemplate('data/wow/journal-instance/{instanceId}', [
+    'instanceId',
+  ]),
+  /** Class and spec icons, for `GET /classes-and-specs` (`SpecsJob`). */
+  BLIZZARD_PATH_PLAYABLE_CLASS_MEDIA: pathTemplate('data/wow/media/playable-class/{classId}', [
+    'classId',
+  ]),
+  BLIZZARD_PATH_PLAYABLE_SPECIALIZATION_MEDIA: pathTemplate(
+    'data/wow/media/playable-specialization/{specializationId}',
+    ['specializationId'],
+  ),
+  /** The rated PvP tiers and their rating bands, for `GET /pvp/tiers` (`SpecsJob`). */
+  BLIZZARD_PATH_PVP_TIERS: pathTemplate('data/wow/pvp-tier/index', []),
+  BLIZZARD_PATH_PVP_TIER: pathTemplate('data/wow/pvp-tier/{pvpTierId}', ['pvpTierId']),
+  // Achievements, for the raid bosses' icons (`BossIconsJob`): each boss's icon
+  // is its "Mythic: <boss>" achievement's.
+  BLIZZARD_PATH_ACHIEVEMENTS: pathTemplate('data/wow/achievement/index', []),
+  BLIZZARD_PATH_ACHIEVEMENT: pathTemplate('data/wow/achievement/{achievementId}', [
+    'achievementId',
+  ]),
+  BLIZZARD_PATH_ACHIEVEMENT_MEDIA: pathTemplate('data/wow/media/achievement/{achievementId}', [
+    'achievementId',
+  ]),
   /**
    * Short, because a person is waiting on the answer: a lookup that takes
    * longer than this is better served stale from Mongo than late.
@@ -304,6 +341,8 @@ export const envSchema = z.object({
   RAIDERIO_PATH_GUILD_BOSS_KILL: pathTemplate('guilds/boss-kill'),
   RAIDERIO_PATH_MPLUS_RUN_DETAILS: pathTemplate('mythic-plus/run-details'),
   RAIDERIO_PATH_MPLUS_CUTOFF_ANALYSIS: pathTemplate('mythic-plus/cutoff-analysis/summary'),
+  /** Each season's score colours, for `GET /pve/mplus-seasons`. */
+  RAIDERIO_PATH_MPLUS_SCORE_TIERS: pathTemplate('mythic-plus/score-tiers'),
   RAIDERIO_REQUEST_TIMEOUT_MS: positiveInt(10_000),
   RAIDERIO_RETRY_LIMIT: nonNegativeInt(1),
   RAIDERIO_MINUTE_LIMIT: positiveInt(1_000),
@@ -315,6 +354,29 @@ export const envSchema = z.object({
    * every request, and a minute's wait is worse than a stale answer.
    */
   BUDGET_WAIT_MS: nonNegativeInt(2_000),
+
+  /**
+   * Blizzard's forums (Discourse), for the full text of a Blue Tracker post.
+   * Public and keyless; the forum rate-limits anonymous clients by address, so
+   * every post is cached and each is fetched once across replicas.
+   */
+  FORUM_BASE_URL: baseUrl('https://us.forums.blizzard.com/en/wow'),
+  FORUM_REQUEST_TIMEOUT_MS: positiveInt(10_000),
+  FORUM_RETRY_LIMIT: nonNegativeInt(1),
+
+  /**
+   * Twitch (Helix), for the live World of Warcraft streams widget. Soulseeker's
+   * own application at dev.twitch.tv: an app access token from the client
+   * credentials grant, kept in Redis until shortly before it expires.
+   */
+  TWITCH_CLIENT_ID: z.string().min(1),
+  TWITCH_CLIENT_SECRET: z.string().min(1),
+  TWITCH_API_BASE_URL: baseUrl('https://api.twitch.tv/helix'),
+  TWITCH_AUTH_URL: baseUrl('https://id.twitch.tv/oauth2/token'),
+  /** Twitch's category id for World of Warcraft: retail, Classic and Forever alike. */
+  TWITCH_GAME_ID: z.string().regex(/^\d+$/).default('18122'),
+  TWITCH_REQUEST_TIMEOUT_MS: positiveInt(10_000),
+  TWITCH_RETRY_LIMIT: nonNegativeInt(1),
 
   // Rankwarden's sync endpoints, cluster-internal.
   RANKWARDEN_BASE_URL: baseUrl('http://localhost:3000'),
@@ -348,8 +410,49 @@ export const envSchema = z.object({
    * A refresh rotates the token but not the grant behind it.
    */
   OIDC_SESSION_MAX_SECONDS: positiveInt(2_592_000),
+  /**
+   * Where the authorization server may send a logged-in browser back to: the
+   * front end's `/auth/callback`, compared exactly. Comma-separated.
+   */
+  OIDC_REDIRECT_URIS: z
+    .string()
+    .default('http://localhost:5173/auth/callback')
+    .transform((value, ctx) => {
+      const uris = split(value);
+      for (const uri of uris) {
+        if (!z.url({ protocol: /^https?$/ }).safeParse(uri).success) {
+          ctx.addIssue({ code: 'custom', message: `"${uri}" is not an http(s) URL` });
+          return z.NEVER;
+        }
+      }
+      return uris;
+    }),
   /** Browser origins allowed to call the API and to obtain tokens. */
   CORS_ORIGINS: originCsv,
+
+  // Battle.net login: the same Blizzard client as the API calls, on its OAuth host.
+  /** Battle.net's OAuth host: `/authorize`, `/token` and `/userinfo` (not China's). */
+  BNET_OAUTH_BASE_URL: baseUrl('https://oauth.battle.net'),
+  /**
+   * Where Battle.net sends the browser back: this service's
+   * `/auth/bnet/callback`, exactly as registered on the Blizzard client.
+   */
+  BNET_REDIRECT_URI: z
+    .url({ protocol: /^https?$/ })
+    .default('http://localhost:3001/auth/bnet/callback'),
+  /** How long a logged-in user's character list is served before Blizzard is asked again. */
+  BNET_CHARACTERS_CACHE_SECONDS: positiveInt(600),
+  /**
+   * Turns a Battle.net account id into the opaque `accountId` Rankwarden
+   * stores and the leaderboards may show (HMAC-SHA256). A secret, at least 32
+   * characters. Never rotate it: every stored link would point at ids no
+   * login produces any more. Empty (outside production only) sends no links.
+   */
+  ACCOUNT_LINK_SECRET: z
+    .string()
+    .trim()
+    .default('')
+    .refine((key) => key === '' || key.length >= 32, 'must be at least 32 characters, or empty'),
 
   // Anti-scraping on token issuance.
   TURNSTILE_ENABLED: flag('false'),
@@ -425,8 +528,24 @@ export const envSchema = z.object({
   MPLUS_RUNS_CACHE_TTL_SECONDS: positiveInt(300),
   /** How long one run's details from Raider.io are reused: a finished run does not change. */
   MPLUS_RUN_CACHE_TTL_SECONDS: positiveInt(86_400),
+  /**
+   * How long one page of the forum news list, and the list's total, are reused.
+   * Rankwarden reads the Blue Tracker every few hours.
+   */
+  FORUM_POSTS_CACHE_TTL_SECONDS: positiveInt(300),
+  /** How long one forum post's full text is reused. Blizzard edits posts, hotfix notes most. */
+  FORUM_POST_CACHE_TTL_SECONDS: positiveInt(3_600),
+  /** How long one language's live streams, and one featured list's, are reused. */
+  TWITCH_STREAMS_CACHE_TTL_SECONDS: positiveInt(120),
+  /** How long a streamer's profile picture is reused. */
+  TWITCH_USERS_CACHE_TTL_SECONDS: positiveInt(86_400),
   /** How long one season and region's cutoff analysis from Raider.io is reused. */
   MPLUS_CUTOFFS_CACHE_TTL_SECONDS: positiveInt(3_600),
+  /**
+   * How long the PvP and Mythic+ season rewards (each list of seasons, and one
+   * season's rewards) are reused. Rankwarden changes them only at a season's start and end.
+   */
+  SEASON_REWARDS_CACHE_TTL_SECONDS: positiveInt(3_600),
   /** A boss kill is history: it does not change once it happened. */
   GUILD_BOSS_KILL_CACHE_TTL_SECONDS: positiveInt(86_400),
   /** How long an expired guild part is kept past its TTL, to be served stale. */
@@ -435,9 +554,33 @@ export const envSchema = z.object({
   GUILD_REFRESH_COOLDOWN_SECONDS: positiveInt(300),
   /**
    * How long the raid and Mythic+ season lists stay in Redis before they are
-   * read from Mongo again. Rankwarden re-reads both once a day.
+   * read from Mongo again. A reload is ~35 KB and a few ms, once per TTL for
+   * every replica, so a new raid's slug is known within minutes. A Mythic+
+   * rollover reloads the seasons sooner (see `PveCatalogue`).
    */
-  PVE_CATALOGUE_TTL_SECONDS: positiveInt(86_400),
+  PVE_CATALOGUE_TTL_SECONDS: positiveInt(600),
+  /**
+   * The raid bosses' icons, found on Blizzard and kept in Redis (`BossIconsJob`):
+   * one pass every `BOSS_ICONS_REFRESH_SECONDS` (a day) across every replica,
+   * for the bosses still without one. Each replica looks whether a pass is due
+   * at start-up and every `BOSS_ICONS_RETRY_SECONDS` (an hour), so a pass that
+   * could not finish is retried within it. Off in tests, which count upstream
+   * requests.
+   */
+  BOSS_ICONS_ENABLED: flag('true'),
+  BOSS_ICONS_REFRESH_SECONDS: positiveInt(86_400),
+  BOSS_ICONS_RETRY_SECONDS: positiveInt(3_600),
+  /**
+   * Blizzard's classes and specs, read into Redis (`SpecsJob`) so a class or
+   * spec Blizzard adds is validated, filtered and listed without a deploy:
+   * one pass every `SPECS_REFRESH_SECONDS` (a day) across every replica. Each
+   * replica takes the stored table, and looks whether a pass is due, at
+   * start-up and every `SPECS_RETRY_SECONDS` (an hour). Off in tests, which
+   * run on spirit-link's list.
+   */
+  SPECS_ENABLED: flag('true'),
+  SPECS_REFRESH_SECONDS: positiveInt(86_400),
+  SPECS_RETRY_SECONDS: positiveInt(3_600),
   /**
    * How long the translated names (`/i18n/names`) count as fresh. They change
    * only with a patch, and a rebuild costs 8 Blizzard requests.
@@ -484,11 +627,35 @@ const validatedEnvSchema = envSchema.superRefine((env, ctx) => {
       });
     }
 
+    if (env.ACCOUNT_LINK_SECRET === '') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ACCOUNT_LINK_SECRET'],
+        message: 'is required in production',
+      });
+    }
+
     if (!env.OIDC_ISSUER.startsWith('https://')) {
       ctx.addIssue({
         code: 'custom',
         path: ['OIDC_ISSUER'],
         message: 'must be https in production',
+      });
+    }
+
+    if (!env.BNET_REDIRECT_URI.startsWith('https://')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['BNET_REDIRECT_URI'],
+        message: 'must be https in production',
+      });
+    }
+
+    if (env.OIDC_REDIRECT_URIS.some((uri) => !uri.startsWith('https://'))) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['OIDC_REDIRECT_URIS'],
+        message: 'must all be https in production',
       });
     }
   }

@@ -15,6 +15,11 @@ let db: Db;
 let drop: () => Promise<void>;
 
 const encounter = (id: number, slug: string, name: string) => ({ id, slug, name });
+/** As the catalogue serves a boss: with its icon, none stored here. */
+const served = (id: number, slug: string, name: string) => ({
+  ...encounter(id, slug, name),
+  iconUrl: null,
+});
 
 beforeAll(async () => {
   // A 1 s TTL, so the last test can see a list expire.
@@ -68,7 +73,7 @@ beforeAll(async () => {
       cutoffs: {
         us: {
           status: 'ok',
-          keystones: { keystoneHero: { score: 2500 } },
+          keystones: { keystoneMaster: { score: 2000 }, keystoneHero: { score: 2500 } },
           quantiles: {
             p999: { score: null, all: { quantile: 0.999, minScore: 3487.2 }, horde: {} },
             p990: { score: null, all: { quantile: 0.99, minScore: 2950 } },
@@ -109,7 +114,7 @@ describe('PveCatalogue', () => {
         icon: null,
         starts: { us: '2025-03-04T15:00:00.000Z' },
         ends: {},
-        encounters: [encounter(3009, 'vexie-and-the-geargrinders', 'Vexie and the Geargrinders')],
+        encounters: [served(3009, 'vexie-and-the-geargrinders', 'Vexie and the Geargrinders')],
       },
       {
         slug: 'nerubar-palace',
@@ -120,8 +125,8 @@ describe('PveCatalogue', () => {
         starts: { us: '2024-09-10T15:00:00.000Z', eu: '2024-09-11T07:00:00.000Z' },
         ends: { us: '2025-02-25T15:00:00.000Z', eu: null },
         encounters: [
-          encounter(2902, 'ulgrax-the-devourer', 'Ulgrax the Devourer'),
-          encounter(2922, 'queen-ansurek', 'Queen Ansurek'),
+          served(2902, 'ulgrax-the-devourer', 'Ulgrax the Devourer'),
+          served(2922, 'queen-ansurek', 'Queen Ansurek'),
         ],
       },
       {
@@ -142,6 +147,7 @@ describe('PveCatalogue', () => {
         dungeonIds: [1, 2, 3],
         expansionId: 11,
         cutoffs: {},
+        keystoneMasterScore: null,
       },
       {
         slug: 'season-tww-1',
@@ -149,6 +155,8 @@ describe('PveCatalogue', () => {
         dungeonIds: [9527, 14938],
         expansionId: 10,
         cutoffs: { us: { p999: 3487.2, p990: 2950 }, eu: { p999: null, p990: null } },
+        // Only the Keystone Master score of the keystone-title cutoffs is kept.
+        keystoneMasterScore: 2000,
       },
     ]);
     expect((await catalogue.currentExpansionRaids()).map((raid) => raid.slug)).toEqual([

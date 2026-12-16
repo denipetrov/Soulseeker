@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 
 import type { RatingRow } from '../../characters/entities/character.entity.js';
-import { Collections, type ReadCollection } from '../../database/collections.js';
+import { RATING_COLLECTIONS } from '../../database/collections.js';
 import { MongoService } from '../../database/mongo.service.js';
 import {
   BoardEnricher,
@@ -13,7 +13,7 @@ import type { Cutoff, PvpSeason, SpecFamily } from '../seasons/pvp-season.types.
 import { HiddenList } from '../../hidden/hidden-list.service.js';
 import { specsMatching } from '../roles.js';
 import { classIdOf, specIdOf } from '../specs.js';
-import { regionsOf, WORLD, type PvpBoard } from '../world.js';
+import { WORLD } from '../world.js';
 import type { CutoffBracket, CutoffsQuery } from './dto/cutoffs-query.dto.js';
 import type {
   CutoffCharactersResponse,
@@ -21,13 +21,6 @@ import type {
   SpecCutoffCount,
   SpecLadderCutoff,
 } from './cutoffs.types.js';
-
-const RATING_COLLECTIONS: Record<CutoffBracket, ReadCollection> = {
-  '3v3': Collections.Ratings3v3,
-  rbg: Collections.RatingsRbg,
-  shuffle: Collections.RatingsShuffle,
-  blitz: Collections.RatingsBlitz,
-};
 
 const isSpecFamily = (bracket: CutoffBracket): bracket is SpecFamily =>
   bracket === 'shuffle' || bracket === 'blitz';
@@ -84,7 +77,7 @@ export class CutoffsService {
   ) {}
 
   async cutoffs(query: CutoffsQuery): Promise<CutoffsResponse | CutoffCharactersResponse> {
-    const seasons = await this.currentSeasons(query.region);
+    const seasons = await this.seasons.boardSeasons(query.region);
 
     if (query.class && query.spec) return this.characters(query, seasons, query.class, query.spec);
 
@@ -139,24 +132,6 @@ export class CutoffsService {
     }
 
     return response;
-  }
-
-  /**
-   * The current season of each region the board covers. On `world`, the
-   * regions on the newest season: at a rollover the others' cutoffs belong to
-   * another season. A 404 when no region has one.
-   */
-  private async currentSeasons(board: PvpBoard): Promise<PvpSeason[]> {
-    const found = (
-      await Promise.all(regionsOf(board).map((region) => this.seasons.currentSeason(region)))
-    ).filter((season): season is PvpSeason => season !== null);
-    if (found.length === 0) {
-      throw new NotFoundException({ message: `No current PvP season recorded for ${board}` });
-    }
-
-    const newest = Math.max(...found.map((season) => season.seasonId));
-
-    return found.filter((season) => season.seasonId === newest);
   }
 
   /**

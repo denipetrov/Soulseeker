@@ -56,7 +56,8 @@ export class SearchService {
 
   async suggestions({ type, q }: SuggestionsQuery): Promise<SuggestionsResponse> {
     const result = await this.cache.getOrLoad(
-      `search:${type}:${q}`,
+      // v2: characters carry `accountId`.
+      `search:v3:${type}:${q}`,
       () => this.load(type, q),
       this.cacheTtlSeconds,
     );

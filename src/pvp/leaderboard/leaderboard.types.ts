@@ -59,6 +59,12 @@ export interface LeaderboardEntry {
   raceId?: number | null;
   /** The realm's display name (`Tarren Mill`); `realmSlug` is the slug. */
   realmName?: string | null;
+  /**
+   * The player account the character belongs to: opaque, shared by every
+   * character of one account, so rows with the same value are one player's.
+   * Null when the character is linked to no account.
+   */
+  accountId?: string | null;
   /** The active loadout of each spec the character has one for; empty before enrichment. */
   talentLoadouts?: LeaderboardTalentLoadout[];
 }

@@ -1,7 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type { Filter } from 'mongodb';
 
-import type { Region } from '../../blizzard/blizzard.constants.js';
 import { Collections } from '../../database/collections.js';
 import { MongoService } from '../../database/mongo.service.js';
 import type {
@@ -9,7 +8,7 @@ import type {
   SpecShare,
 } from '../entities/spec-representation.entity.js';
 import { classIdOf, specIdOf } from '../specs.js';
-import { regionsOf } from '../world.js';
+import { inRegions, regionsOf } from '../world.js';
 import { combineSnapshots } from './combine.js';
 import {
   HISTORY_DAYS,
@@ -42,9 +41,6 @@ const SNAPSHOT_PROJECTION = {
   classified: 1,
   specs: 1,
 } as const;
-
-/** One region as an equality, several as `$in`. */
-const inRegions = (regions: Region[]) => (regions.length === 1 ? regions[0]! : { $in: regions });
 
 /**
  * Per region and day, the snapshot of the newest season: a rollover day can

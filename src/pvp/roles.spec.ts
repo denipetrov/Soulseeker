@@ -1,17 +1,33 @@
-import { SPECIALIZATIONS } from '@denipetrov/spirit-link/constants';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import { checkRoleFilters, rolesOf, SPEC_ROLES, specsMatching } from './roles.js';
-import { ALL_SPECS } from './specs.js';
+import { checkRoleFilters, rolesOf, specsMatching } from './roles.js';
+import { allSpecs, SEED_SPEC_TABLE, useSpecTable } from './specs.js';
 
 const slugs = (pairs: { class: string; spec: string }[]) =>
   pairs.map((pair) => `${pair.class}-${pair.spec}`);
 
 describe('spec roles', () => {
-  it('gives every spec of ours a role, and every spirit-link spec a slug', () => {
-    expect(ALL_SPECS.every((pair) => rolesOf(pair.class, pair.spec) !== null)).toBe(true);
-    expect(SPEC_ROLES.size).toBe(SPECIALIZATIONS.length);
+  afterEach(() => useSpecTable(SEED_SPEC_TABLE));
+
+  it('gives every spec a role', () => {
+    expect(allSpecs()).toHaveLength(40);
+    expect(allSpecs().every((pair) => rolesOf(pair.class, pair.spec) !== null)).toBe(true);
+  });
+
+  it('takes a spec Blizzard adds, a damage one without a sub-role until spirit-link lists it', () => {
+    useSpecTable({
+      classes: [],
+      specs: [
+        { id: 1496, slug: 'witch', name: 'Witch', classId: 9, class: 'warlock', role: 'dps' },
+        { id: 1499, slug: 'warden', name: 'Warden', classId: 9, class: 'warlock', role: 'tank' },
+      ],
+    });
+
+    expect(rolesOf('warlock', 'witch')).toEqual({ role: 'dps', subRole: null });
+    expect(slugs(specsMatching({ class: 'warlock', role: 'dps' }))).toContain('warlock-witch');
+    expect(slugs(specsMatching({ subRole: 'ranged' }))).not.toContain('warlock-witch');
+    expect(slugs(specsMatching({ class: 'warlock', role: 'tank' }))).toEqual(['warlock-warden']);
   });
 
   it('tells the two Frost specs apart', () => {
@@ -42,7 +58,7 @@ describe('spec roles', () => {
     ]);
     expect(specsMatching({ subRole: 'melee' })).toHaveLength(13);
     expect(specsMatching({ subRole: 'ranged' })).toHaveLength(14);
-    expect(specsMatching({})).toHaveLength(ALL_SPECS.length);
+    expect(specsMatching({})).toHaveLength(allSpecs().length);
   });
 });
 

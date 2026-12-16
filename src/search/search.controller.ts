@@ -34,10 +34,12 @@ const EXAMPLE: SuggestionsResponse = {
       raceName: 'Dwarf',
       raceId: 3,
       faction: 'alliance',
+      accountId: null,
     },
   ],
   guilds: [
     {
+      id: 316123,
       name: 'Bad Call',
       region: 'eu',
       realmSlug: 'blackhand',

@@ -66,6 +66,25 @@ export interface MplusSeason {
   dungeons: MplusDungeon[];
   /** Per region; empty for a season Rankwarden has no cutoffs for (before TWW 3). */
   cutoffs: Partial<Record<string, MplusRegionCutoffs>>;
+  /**
+   * The archive holds this season's characters or runs, in at least one region:
+   * its past boards have something to show. False for the live season, whose
+   * data is not archived yet, and for seasons never archived.
+   */
+  hasArchivedData: boolean;
+  /**
+   * The colours Raider.io paints the season's scores in, highest score first:
+   * a score takes the colour of the first step at or below it. Null where
+   * Raider.io has none or could not be read.
+   */
+  scoreColors: MplusScoreColor[] | null;
+}
+
+/** One step of a season's score colours. */
+export interface MplusScoreColor {
+  score: number;
+  /** `#ff8000`. */
+  color: string;
 }
 
 /** A weekly affix, as `mplus_affixes` stores it. */

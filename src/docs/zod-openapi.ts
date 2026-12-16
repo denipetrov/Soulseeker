@@ -1,5 +1,5 @@
 import { applyDecorators } from '@nestjs/common';
-import { ApiQuery, type SchemaObject } from '@nestjs/swagger';
+import { ApiBody, ApiQuery, type SchemaObject } from '@nestjs/swagger';
 import { z, type ZodType } from 'zod';
 
 /**
@@ -30,4 +30,19 @@ export function ApiZodQuery(schema: ZodType): MethodDecorator {
       return ApiQuery({ name, required: required.has(name), description, schema: rest });
     }),
   );
+}
+
+/**
+ * Documents a route's JSON body from the zod schema that validates it, as
+ * `ApiZodQuery` does for a query.
+ */
+export function ApiZodBody(schema: ZodType): MethodDecorator {
+  const json = z.toJSONSchema(schema, {
+    io: 'input',
+    target: 'openapi-3.0',
+    unrepresentable: 'any',
+  }) as SchemaObject & { $schema?: string };
+  delete json.$schema;
+
+  return ApiBody({ schema: json });
 }

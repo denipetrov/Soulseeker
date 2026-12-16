@@ -6,6 +6,8 @@ export interface RecordedRequest {
   path: string;
   query: URLSearchParams;
   body: unknown;
+  /** Lowercased names, as Node gives them. */
+  headers: Record<string, string | string[] | undefined>;
 }
 
 export interface FakeResponse {
@@ -25,7 +27,7 @@ export type Route = (
  * One local HTTP server standing in for Blizzard, Raider.io and Rankwarden at
  * once, so the real HTTP clients — retries, budget hooks, key handling — run
  * unchanged against it. Blizzard is reached at `/blizzard/{region}/…`,
- * Raider.io at `/raiderio/…`, Rankwarden at `/rankwarden/…`.
+ * Raider.io at `/raiderio/…`, Rankwarden at `/rankwarden/…`, the forums at `/forum/…`, Twitch at `/twitch/…`.
  *
  * Routes are tried newest first; an unrouted request answers 599, loudly, so a
  * test that forgot to route a call fails rather than passes by accident.
@@ -98,5 +100,11 @@ async function record(req: IncomingMessage): Promise<RecordedRequest> {
     // Not JSON; kept as text.
   }
 
-  return { method: req.method ?? 'GET', path: url.pathname, query: url.searchParams, body };
+  return {
+    method: req.method ?? 'GET',
+    path: url.pathname,
+    query: url.searchParams,
+    body,
+    headers: req.headers,
+  };
 }

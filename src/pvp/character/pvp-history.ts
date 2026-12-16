@@ -65,12 +65,39 @@ const TIER_PATTERN =
   /^(Combatant|Challenger|Rival|Duelist|Elite|Gladiator|Legend|Strategist|Battle Mender)(?: (I|II))?: (?:(.+?) )?Season (\d+)$/;
 
 /**
- * Rank 1 titles in seasons Rankwarden has no rewards for: `Dread Gladiator:
- * Battle for Azeroth Season 1`, `Crimson Legend: Dragonflight Season 1`, and
- * `Hero of the Alliance: Draconic`, which names no season.
+ * Rank 1 titles in seasons Rankwarden has no cutoffs for: `Dread Gladiator:
+ * Battle for Azeroth Season 1`, `Crimson Legend: Dragonflight Season 1`,
+ * `Forged Warlord: The War Within Season 1` (rated battlegrounds and Blitz),
+ * and two that name no season: `Hero of the Alliance: Draconic`, and the
+ * arena titles before Warlords, `Tyrannical Gladiator` (seasons 1–13).
  */
-const RANK_ONE_PATTERN = /^\S+ (?:Gladiator|Legend): (?:(.+?) )?Season (\d+)$/;
+const RANK_ONE_PATTERN = /^\S+ (?:Gladiator|Legend|Marshal|Warlord): (?:(.+?) )?Season (\d+)$/;
 const HERO_PATTERN = /^Hero of the (?:Alliance|Horde): \S+$/;
+const OLD_GLADIATOR_PATTERN = /^[A-Z][a-z]+ Gladiator$/;
+
+/**
+ * Seasonal titles deliberately left out of the history: Warlords' rated
+ * battleground ranks (`Soldier of the Horde: Warlords Season 1`, Defender,
+ * Guardian), which have no tier here, and season 1's plain `Gladiator`, which
+ * names no season.
+ */
+const LEFT_OUT_PATTERN =
+  /^(?:(?:Soldier|Defender|Guardian) of the (?:Alliance|Horde): |Gladiator$)/;
+
+/**
+ * How the history reads a PvP title achievement by its English name: a tier,
+ * a Rank 1 title, deliberately left out, or null when it reads nothing — a
+ * new tier name or title format, which `PvpSeasonRewardsService` logs when
+ * a season's rewards name one.
+ */
+export function pvpTitleKind(name: string): 'tier' | 'rank-one' | 'left-out' | null {
+  if (RANK_ONE_PATTERN.test(name) || HERO_PATTERN.test(name) || OLD_GLADIATOR_PATTERN.test(name)) {
+    return 'rank-one';
+  }
+  if (TIER_PATTERN.test(name)) return 'tier';
+  if (LEFT_OUT_PATTERN.test(name)) return 'left-out';
+  return null;
+}
 
 const tierOf = (name: string): PvpTier => name.toLowerCase().replace(' ', '-') as PvpTier;
 
@@ -183,7 +210,11 @@ export function pvpHistoryOf(
         seasonId: seasonAt(seasons, completedAt),
         bracket: null,
       });
-    } else if (rankOneByName || HERO_PATTERN.test(achievement.name)) {
+    } else if (
+      rankOneByName ||
+      HERO_PATTERN.test(achievement.name) ||
+      OLD_GLADIATOR_PATTERN.test(achievement.name)
+    ) {
       entries.push({
         ...base,
         tier: 'rank-one',

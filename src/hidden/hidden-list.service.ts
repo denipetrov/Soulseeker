@@ -8,6 +8,7 @@ import type { CharacterDocument } from '../characters/entities/character.entity.
 import type { Env } from '../config/env.schema.js';
 import { Collections, Indexes } from '../database/collections.js';
 import { MongoService } from '../database/mongo.service.js';
+import { describeError } from '../common/utils/errors.js';
 import { CacheService } from '../redis/cache.service.js';
 import { hiddenCharacterKey, parseHiddenCharacterKey, type HiddenCharacter } from './hidden-key.js';
 
@@ -20,6 +21,9 @@ const PVP_IDS_KEY = 'hidden:pvp-ids';
  * else checks the list as it answers, so it needs no purge.
  */
 const FILTERED_IN_QUERY = ['pvp:board:', 'pve:mplus-board:', 'search:'];
+
+/** When the answers are purged a second time after a change: past any read begun before it. */
+export const HIDDEN_REPURGE_MS = 10_000;
 
 /** Rankwarden's `hidden_entries` document. */
 interface HiddenEntryDocument {
@@ -93,6 +97,10 @@ export class HiddenSet {
 export class HiddenList {
   private readonly logger = new RunLogger(HiddenList.name);
   private readonly ttlSeconds: number;
+  /** The list's read in flight, shared by whoever asks meanwhile. */
+  private listRead: Promise<HiddenListValue> | null = null;
+  /** The hidden players' PvP ids' read in flight, shared the same way. */
+  private idsRead: Promise<HiddenPvpCharacter[]> | null = null;
 
   constructor(
     private readonly mongo: MongoService,
@@ -102,7 +110,24 @@ export class HiddenList {
     this.ttlSeconds = config.get('HIDDEN_LIST_TTL_SECONDS', { infer: true });
   }
 
+  /**
+   * The list, one Redis read for every caller waiting at the same moment: a
+   * world board asks once per region, a search once per list. Only reads in
+   * flight are shared, never a finished one, and `invalidate` stops sharing
+   * them, so a change is seen from the next request as before.
+   */
   async current(): Promise<HiddenSet> {
+    if (!this.listRead) {
+      const read: Promise<HiddenListValue> = this.readList().finally(() => {
+        if (this.listRead === read) this.listRead = null;
+      });
+      this.listRead = read;
+    }
+
+    return new HiddenSet(await this.listRead);
+  }
+
+  private async readList(): Promise<HiddenListValue> {
     const value = await this.cache.getOrLoad<HiddenListValue>(
       LIST_KEY,
       async () => {
@@ -119,7 +144,7 @@ export class HiddenList {
       this.ttlSeconds,
     );
 
-    return new HiddenSet(value ?? { characters: [], guilds: [] });
+    return value ?? { characters: [], guilds: [] };
   }
 
   /**
@@ -129,6 +154,18 @@ export class HiddenList {
    * Rankwarden matches them (folding drops accents: `Bìbà` is not `Biba`).
    */
   async pvpCharacterIds(): Promise<HiddenPvpCharacter[]> {
+    // Shared as `current` is: `pvpExclusion` is asked once per region on world.
+    if (!this.idsRead) {
+      const read: Promise<HiddenPvpCharacter[]> = this.readPvpCharacterIds().finally(() => {
+        if (this.idsRead === read) this.idsRead = null;
+      });
+      this.idsRead = read;
+    }
+
+    return this.idsRead;
+  }
+
+  private async readPvpCharacterIds(): Promise<HiddenPvpCharacter[]> {
     const hidden = await this.current();
     const players = hidden
       .characterKeys()
@@ -188,11 +225,32 @@ export class HiddenList {
     };
   }
 
-  /** Drops the cached list and every cached answer filtered by it in the query. */
+  /**
+   * Drops the cached list and every cached answer filtered by it in the query,
+   * now and once more `HIDDEN_REPURGE_MS` later: a replica that read the old
+   * list just before can still be writing the list, the ids or a board page
+   * from it. The second purge drops those, so the change holds without waiting
+   * out their TTL.
+   */
   async invalidate(): Promise<void> {
+    await this.purge();
+    this.logger.log('Hidden list changed');
+
+    const again = setTimeout(() => {
+      void this.purge().catch((error: unknown) => {
+        this.logger.warn(`Hidden list second purge failed: ${describeError(error)}`);
+      });
+    }, HIDDEN_REPURGE_MS);
+    again.unref();
+  }
+
+  private async purge(): Promise<void> {
+    // Reads begun before the change are not handed to anyone asking after it.
+    this.listRead = null;
+    this.idsRead = null;
     await this.cache.delete(LIST_KEY);
     await this.cache.delete(PVP_IDS_KEY);
     const purged = await this.cache.deleteByPrefix(FILTERED_IN_QUERY);
-    this.logger.log(`Hidden list changed: ${purged} cached answer(s) dropped`);
+    this.logger.debug(`Hidden list purge: ${purged} cached answer(s) dropped`);
   }
 }

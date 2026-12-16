@@ -5,6 +5,7 @@ import type {
   SeasonStateDocument,
 } from '../entities/season.entity.js';
 import {
+  BRACKET_FAMILIES,
   CORE_BRACKETS,
   SPEC_FAMILIES,
   type CoreBracket,
@@ -19,6 +20,7 @@ import {
   type SpecCutoff,
   type SpecFamily,
 } from './pvp-season.types.js';
+import { isoOrNull } from '../../common/utils/time.js';
 
 /** A ladder name split into what the cache is keyed by. */
 export type BracketKey =
@@ -43,6 +45,22 @@ export function parseBracket(bracket: string): BracketKey | null {
 }
 
 const unique = <T>(values: readonly T[]): T[] => [...new Set(values)];
+
+/**
+ * Ladder names in season rewards that `parseBracket` does not know, the
+ * aggregates aside: a bracket Blizzard added, whose cutoffs are left out
+ * until this service and Rankwarden read it (`PvpSeasonsService` logs them).
+ */
+export function unknownBrackets(sources: readonly { rewards?: { bracket: string }[] | null }[]) {
+  const names = sources.flatMap((source) => (source.rewards ?? []).map((r) => r.bracket));
+
+  return unique(
+    names.filter(
+      (bracket) =>
+        !parseBracket(bracket) && !SPEC_FAMILIES.some((family) => bracket === `${family}-overall`),
+    ),
+  );
+}
 
 /** The rewards of one ladder folded into one cutoff, per faction where Blizzard split it. */
 export function cutoffFrom(rewards: readonly SeasonReward[]): Cutoff {
@@ -76,9 +94,6 @@ type SeasonSource = Pick<
   ArchiveSeasonDocument | SeasonStateDocument,
   'region' | 'seasonId' | 'name' | 'startsAt' | 'endsAt' | 'rewards' | 'rewardsFetchedAt'
 >;
-
-const iso = (value: Date | null | undefined): string | null =>
-  value ? new Date(value).toISOString() : null;
 
 /** One season document, archived or live, in the shape the cache holds. */
 export function seasonFrom(
@@ -114,11 +129,13 @@ export function seasonFrom(
     region: source.region,
     seasonId: source.seasonId,
     name: source.name ?? null,
-    startsAt: iso(source.startsAt),
-    endsAt: iso(source.endsAt),
+    startsAt: isoOrNull(source.startsAt),
+    endsAt: isoOrNull(source.endsAt),
     current: flags.current,
     final: flags.final,
-    rewardsFetchedAt: iso(source.rewardsFetchedAt),
+    rewardsFetchedAt: isoOrNull(source.rewardsFetchedAt),
+    // Filled from the ladders (`PvpSeasonsService`): the season documents do not say.
+    brackets: [],
     cutoffs,
     specCutoffs,
   };
@@ -187,17 +204,20 @@ export function listOf(seasons: readonly PvpSeason[]): PvpSeasonsResponse {
   for (const season of ordered) {
     let entry = byId.get(season.seasonId);
     if (!entry) {
-      entry = { seasonId: season.seasonId, name: null, current: false, regions: {} };
+      entry = { seasonId: season.seasonId, name: null, current: false, brackets: [], regions: {} };
       byId.set(season.seasonId, entry);
     }
     entry.name ??= season.name;
     entry.current ||= season.current;
+    const brackets = new Set([...entry.brackets, ...season.brackets]);
+    entry.brackets = BRACKET_FAMILIES.filter((family) => brackets.has(family));
     entry.regions[season.region] = {
       startsAt: season.startsAt,
       endsAt: season.endsAt,
       current: season.current,
       final: season.final,
       rewardsFetchedAt: season.rewardsFetchedAt,
+      brackets: season.brackets,
       cutoffs: { '3v3': season.cutoffs['3v3'], rbg: season.cutoffs.rbg },
     };
   }

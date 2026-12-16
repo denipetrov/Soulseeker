@@ -35,32 +35,49 @@ export interface MplusSeason {
 export class CurrentSeasons {
   private pvp: { at: number; seasons: PvpSeason[] } | null = null;
   private mplus: { at: number; seasons: MplusSeason[] } | null = null;
+  /** The read in flight, shared by a burst of callers when the minute runs out. */
+  private pvpRead: Promise<PvpSeason[]> | null = null;
+  private mplusRead: Promise<MplusSeason[]> | null = null;
 
   constructor(private readonly mongo: MongoService) {}
 
   async pvpSeasons(): Promise<PvpSeason[]> {
     if (this.pvp && Date.now() - this.pvp.at < CACHE_MS) return this.pvp.seasons;
 
-    const seasons = await this.mongo
-      .collection<PvpSeason>(Collections.SeasonState)
-      .find({}, { projection: { _id: 0, region: 1, seasonId: 1 } })
-      .toArray();
+    this.pvpRead ??= (async () => {
+      try {
+        const seasons = await this.mongo
+          .collection<PvpSeason>(Collections.SeasonState)
+          .find({}, { projection: { _id: 0, region: 1, seasonId: 1 } })
+          .toArray();
+        this.pvp = { at: Date.now(), seasons };
 
-    this.pvp = { at: Date.now(), seasons };
+        return seasons;
+      } finally {
+        this.pvpRead = null;
+      }
+    })();
 
-    return seasons;
+    return this.pvpRead;
   }
 
   async mplusSeasons(): Promise<MplusSeason[]> {
     if (this.mplus && Date.now() - this.mplus.at < CACHE_MS) return this.mplus.seasons;
 
-    const seasons = await this.mongo
-      .collection<MplusSeason>(Collections.MplusSeasonState)
-      .find({}, { projection: { _id: 0, region: 1, season: 1 } })
-      .toArray();
+    this.mplusRead ??= (async () => {
+      try {
+        const seasons = await this.mongo
+          .collection<MplusSeason>(Collections.MplusSeasonState)
+          .find({}, { projection: { _id: 0, region: 1, season: 1 } })
+          .toArray();
+        this.mplus = { at: Date.now(), seasons };
 
-    this.mplus = { at: Date.now(), seasons };
+        return seasons;
+      } finally {
+        this.mplusRead = null;
+      }
+    })();
 
-    return seasons;
+    return this.mplusRead;
   }
 }

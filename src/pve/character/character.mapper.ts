@@ -1,5 +1,3 @@
-import { SPECIALIZATIONS } from '@denipetrov/spirit-link/constants';
-
 import type { CharacterRaidEncountersPayload } from '../../blizzard/schemas/character-raid-encounters.schema.js';
 import { raceIdOf } from '../../characters/races.js';
 import { nameKey, shortNameKey } from '../../common/utils/name-key.js';
@@ -8,7 +6,9 @@ import type {
   RaiderIoBestRun,
   RaiderIoCharacterPayload,
 } from '../../raiderio/schemas/character-profile.schema.js';
+import { classIdOf, specByNames } from '../../pvp/specs.js';
 import type { MplusCharacterSyncInput } from '../../rankwarden/dto/mplus-character-sync.dto.js';
+import { bossIconKey, type BossIconMap } from '../../seasons/boss-icons.store.js';
 import type { CatalogueMplusSeason, CatalogueRaid } from '../../seasons/pve-catalogue.service.js';
 import {
   RAID_DIFFICULTIES,
@@ -255,6 +255,8 @@ export interface AnswerExtras {
   bossRaids: readonly string[];
   /** Per-boss kills, or null when Blizzard could not be asked. */
   bosses: BossesPart | null;
+  /** The bosses' icons (`BossIcons`), added to `raidBosses` as it is served. */
+  bossIcons: BossIconMap;
 }
 
 export function responseOf(
@@ -316,7 +318,15 @@ export function responseOf(
   if (extras.bossRaids.length > 0) {
     const { bosses } = extras;
     response.raidBosses = bosses
-      ? Object.fromEntries(extras.bossRaids.map((slug) => [slug, bosses.raids[slug] ?? []]))
+      ? Object.fromEntries(
+          extras.bossRaids.map((slug) => [
+            slug,
+            (bosses.raids[slug] ?? []).map((boss) => ({
+              ...boss,
+              iconUrl: extras.bossIcons[bossIconKey(slug, boss.slug)] ?? null,
+            })),
+          ]),
+        )
       : null;
   }
 
@@ -416,21 +426,45 @@ export function syncPayloadOf(
 
 /**
  * The base profile with Blizzard's ids beside Raider.io's names: class and
- * active spec from spirit-link's `SPECIALIZATIONS` (class and spec name
- * together, as spec names repeat across classes), race from its name and the
- * faction. Worked out per answer, so cached pages carry them too.
+ * active spec from the spec table (`SpecsJob`; class and spec name together,
+ * as spec names repeat across classes), race from its name and the
+ * faction; and the renders from the thumbnail (`mediaOf`). Worked out per
+ * answer, so cached pages carry them too.
  */
 function withIds(character: PveCharacterBase): PveCharacterBase {
-  const classId = SPECIALIZATIONS.find((spec) => spec.className === character.class)?.classId;
-  const specId = SPECIALIZATIONS.find(
-    (spec) => spec.className === character.class && spec.name === character.activeSpecName,
-  )?.id;
+  const classId = classIdOf(character.class);
+  const specId = character.activeSpecName
+    ? specByNames(character.class, character.activeSpecName)?.id
+    : null;
 
   return {
     ...character,
     raceId: raceIdOf(character.race, character.faction),
     classId: classId ?? null,
     activeSpecId: specId ?? null,
+    media: mediaOf(character.thumbnailUrl),
+  };
+}
+
+/**
+ * A Blizzard avatar render, `…/190854508-avatar.jpg`: the other renders share
+ * its path, `…/190854508-main-raw.png` for the full body. Any query string is
+ * kept.
+ */
+const BLIZZARD_AVATAR = /^(https:\/\/render\.worldofwarcraft\.com\/.+)-avatar\.jpg(\?.*)?$/;
+
+/**
+ * The page's renders from Raider.io's thumbnail, without asking Blizzard:
+ * `mainRaw` is the avatar's own path with the full-body suffix. Blizzard does
+ * not render every variant of every character, so it can 403.
+ */
+export function mediaOf(thumbnailUrl: string | null): PveCharacterBase['media'] {
+  if (!thumbnailUrl) return null;
+  const match = BLIZZARD_AVATAR.exec(thumbnailUrl);
+
+  return {
+    avatar: thumbnailUrl,
+    mainRaw: match ? `${match[1]}-main-raw.png${match[2] ?? ''}` : null,
   };
 }
 

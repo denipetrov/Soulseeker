@@ -24,6 +24,7 @@ const EXAMPLE: BossesResponse = {
     {
       bossName: 'Entombed Sentinels',
       bossSlug: 'entombed-sentinels',
+      iconUrl: 'https://render.worldofwarcraft.com/us/icons/56/7137507.jpg',
       raid: {
         slug: 'the-venomous-abyss',
         name: 'The Venomous Abyss',
