@@ -1206,8 +1206,15 @@ every raid and Mythic+ season Rankwarden catalogues, for the PvE character looku
     Rankwarden.
   - If Redis is down, each call reads Mongo. If Mongo fails too while a key is missing,
     the call fails (`GET /pve/raids` answers 503).
-  - To pick up a raid or season Rankwarden has just added, delete its key: the next call
-    refills it.
+  - **A Mythic+ rollover reloads the seasons.** `CurrentSeasons` sees a new live season
+    within 60 s, the stored list up to a day later. So `mplusSeasons()` checks the list
+    against `mplus_season_state`; when a region's live season is missing, it reads Mongo
+    again and stores the list for every replica. That happens at most once a minute per
+    replica (`MPLUS_SEASONS_RELOAD_COOLDOWN_MS`), with concurrent callers sharing the read.
+    A failed reload answers the old list. A slug a caller sends never triggers it, so a bad
+    `season=` cannot cause Mongo reads. Without this, every `season=current` board
+    answered 404 ("No Mythic+ season X in the catalogue") until the value expired.
+  - To pick up a raid Rankwarden has just added, delete its key: the next call refills it.
 - **API.** `raids()`, `currentExpansionRaids()`, `mplusSeasons()`,
   `raidSlugs()`, `mplusSeasonSlugs()`, `raid(slug)` and `mplusSeason(slug)`.
 
@@ -2092,7 +2099,7 @@ Each endpoint has one integration file:
 | `/pve/character` | `test/pve-character.spec.ts` |
 | `/pve/guild` | `test/guild.spec.ts` |
 | `/pvp/favorites`, `/pve/favorites` | `test/favorites.spec.ts` |
-| PvE catalogue | `test/pve-catalogue.spec.ts` |
+| PvE catalogue | `test/pve-catalogue.spec.ts`, `test/mplus-season-rollover.spec.ts` (reload on a rollover) |
 | Boss icons job and store | `test/boss-icons.spec.ts`, `src/pve/boss-icons/boss-icons.matcher.spec.ts` |
 | `/pve/raids`, `/pve/raid`, `/pve/bosses` | `test/pve-raids.spec.ts`, `test/pve-raid.spec.ts`, `test/pve-bosses.spec.ts` |
 | `/pve/mplus-seasons` | `test/pve-mplus-seasons.spec.ts` |

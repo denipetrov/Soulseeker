@@ -7,6 +7,7 @@ import { Collections } from '../database/collections.js';
 import { MongoService } from '../database/mongo.service.js';
 import { CacheService } from '../redis/cache.service.js';
 import { BossIcons, bossIconKey } from './boss-icons.store.js';
+import { CurrentSeasons } from './current-seasons.service.js';
 
 export interface RaidEncounter {
   id: number;
@@ -74,6 +75,13 @@ export interface CatalogueMplusSeason {
 export const RAIDS_CACHE_KEY = 'pve:raids';
 export const MPLUS_SEASONS_CACHE_KEY = 'pve:mplus-seasons';
 
+/**
+ * The shortest time between two reloads of the Mythic+ seasons on one replica,
+ * when a live season is missing from them: Rankwarden may record the new
+ * season in `mplus_season_state` before it catalogues it in `mplus_seasons`.
+ */
+export const MPLUS_SEASONS_RELOAD_COOLDOWN_MS = 60_000;
+
 interface RaidDocument extends Omit<CatalogueRaid, 'shortName' | 'icon' | 'starts' | 'ends'> {
   shortName?: string | null;
   icon?: string | null;
@@ -135,6 +143,12 @@ export const newestFirst = (
  * that read. If Redis is away, each call reads Mongo instead; if Mongo fails
  * too, the call fails.
  *
+ * A Mythic+ rollover does not wait for the day: when a live season from
+ * `mplus_season_state` is missing from the stored list, the list is read from
+ * Mongo again and stored, at most once a minute per replica
+ * (`MPLUS_SEASONS_RELOAD_COOLDOWN_MS`). Otherwise every `season=current` board
+ * would answer 404 until the value expired.
+ *
  * Only what the lookups and `GET /pve/raids` need is kept: slugs, names,
  * expansions, a raid's bosses, icon and regional dates, a season's dungeon ids
  * and its top 0.1% / 1% scores. Raid rankings, keystone-title cutoffs and
@@ -144,11 +158,15 @@ export const newestFirst = (
 export class PveCatalogue {
   private readonly logger = new RunLogger(PveCatalogue.name);
   private readonly ttlSeconds: number;
+  /** When this replica last reloaded the Mythic+ seasons for a missing live season. */
+  private seasonsReloadedAt = -Infinity;
+  private seasonsReload: Promise<CatalogueMplusSeason[]> | null = null;
 
   constructor(
     private readonly mongo: MongoService,
     private readonly cache: CacheService,
     private readonly bossIcons: BossIcons,
+    private readonly currentSeasons: CurrentSeasons,
     config: ConfigService<Env, true>,
   ) {
     this.ttlSeconds = config.get('PVE_CATALOGUE_TTL_SECONDS', { infer: true });
@@ -179,14 +197,62 @@ export class PveCatalogue {
     }));
   }
 
-  /** Newest expansion first, then the latest to open within it. */
+  /**
+   * Newest expansion first, then the latest to open within it. Reloaded first
+   * when a region's live season is not in it (see the class comment).
+   */
   async mplusSeasons(): Promise<CatalogueMplusSeason[]> {
     // Never null, as with the raids.
-    return (await this.cache.getOrLoad(
+    const seasons = (await this.cache.getOrLoad(
       MPLUS_SEASONS_CACHE_KEY,
       () => this.loadSeasons(),
       this.ttlSeconds,
     ))!;
+
+    return (await this.missesLiveSeason(seasons)) ? this.reloadSeasons(seasons) : seasons;
+  }
+
+  /** Whether a region's live season, as `mplus_season_state` has it, is missing from `seasons`. */
+  private async missesLiveSeason(seasons: CatalogueMplusSeason[]): Promise<boolean> {
+    let live: string[];
+    try {
+      live = (await this.currentSeasons.mplusSeasons()).map((state) => state.season);
+    } catch {
+      // The catalogue still answers when the season state cannot be read.
+      return false;
+    }
+    const known = new Set(seasons.map((season) => season.slug));
+
+    return live.some((slug) => !known.has(slug));
+  }
+
+  /**
+   * Reads the seasons from Mongo again and stores them for every replica. At
+   * most once per cooldown on this replica, concurrent callers sharing the
+   * read; within the cooldown, or if the read fails, `stale` is answered.
+   */
+  private async reloadSeasons(stale: CatalogueMplusSeason[]): Promise<CatalogueMplusSeason[]> {
+    if (this.seasonsReload) return this.seasonsReload;
+    if (Date.now() - this.seasonsReloadedAt < MPLUS_SEASONS_RELOAD_COOLDOWN_MS) return stale;
+
+    this.seasonsReloadedAt = Date.now();
+    this.seasonsReload = (async () => {
+      try {
+        const seasons = await this.loadSeasons();
+        await this.cache.set(MPLUS_SEASONS_CACHE_KEY, seasons, this.ttlSeconds);
+        this.logger.log('Mythic+ seasons reloaded: a live season was missing from them');
+
+        return seasons;
+      } catch (error) {
+        this.logger.warn(`Mythic+ seasons reload failed: ${(error as Error).message}`);
+
+        return stale;
+      } finally {
+        this.seasonsReload = null;
+      }
+    })();
+
+    return this.seasonsReload;
   }
 
   async raidSlugs(): Promise<string[]> {
