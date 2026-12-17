@@ -2095,6 +2095,13 @@ Common to all:
   when the listing is full or has 50 waiting. Rejected requests are kept, so the player
   sees the outcome and cannot ask again. `DELETE …/requests/mine` withdraws a request or
   leaves the group.
+- **Editing.** `PUT /lfg/listings/:id` (`ListingsService.edit`), poster only, takes the whole
+  listing as posted. What the cards on it were read for stays and answers 422 when changed:
+  type, poster, PvP bracket, raid, guild name and realm; a Mythic+ listing keeps its season
+  (`mplusDetailsIn`). A raid's `groupSize` below the approved players + 1 is 409. Requests
+  are kept as they are. New `slots` or `endsAt` move the end: the compare-and-set sets the
+  new `PXAT`, then `rescore` moves the owner's and every requester's ZSET score (`ZADD XX`,
+  so a player who withdrew is not added back).
 - **Limits.** 5 live listings and 20 open requests per account.
 - **Moderation.** `DELETE /admin/lfg/listings/:id` (`admin-lfg.controller.ts`, `AdminKeyGuard`,
   `X-Admin-Key`) removes any listing, a hidden poster's included, for hate, violence or
@@ -2106,7 +2113,8 @@ Common to all:
   - `lfg:index`: a ZSET by creation; ids of ended listings are dropped when browsing.
   - `lfg:owner:<bnetId>` and `lfg:requests:<bnetId>`: ZSETs scored by the listing's end,
     trimmed by score.
-  - Every change is compare-and-set (a Lua script, `SET … KEEPTTL`, 5 tries, then 409).
+  - Every change is compare-and-set (a Lua script, `SET … KEEPTTL`, or `PXAT` when the
+    end moved; 5 tries, then 409).
 - **Browsing.** `GET /lfg/listings` reads the newest 1000 listings, filters them in memory
   and pages the result. `role`, `class` and `spec` go through `wantsPlayer` (`wanted.ts`):
   a listing matches when it names nothing, or some spec of the asked class (or the asked

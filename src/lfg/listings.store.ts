@@ -4,12 +4,19 @@ import { RedisService } from '../redis/redis.service.js';
 import { BROWSE_SCAN, MAX_LISTING_MS } from './lfg.constants.js';
 import type { StoredListing } from './lfg.types.js';
 
-/** Replaces a listing only if it is still what was read; keeps its expiry. */
+/**
+ * Replaces a listing only if it is still what was read. Keeps its expiry, or
+ * moves it to `ARGV[3]` (Unix ms) when given.
+ */
 const COMPARE_AND_SET_SCRIPT = `
 local current = redis.call('GET', KEYS[1])
 if not current then return -1 end
 if current ~= ARGV[1] then return 0 end
-redis.call('SET', KEYS[1], ARGV[2], 'KEEPTTL')
+if ARGV[3] then
+  redis.call('SET', KEYS[1], ARGV[2], 'PXAT', ARGV[3])
+else
+  redis.call('SET', KEYS[1], ARGV[2], 'KEEPTTL')
+end
 return 1`;
 
 const CAS_ATTEMPTS = 5;
@@ -91,17 +98,48 @@ export class ListingsStore {
       if (!current || raw === null) return null;
 
       const changed = change(current);
+      const moved = changed.listing.expiresAt !== current.expiresAt;
       const outcome = Number(
         await this.redis.client.eval(COMPARE_AND_SET_SCRIPT, {
           keys: [key],
-          arguments: [raw, JSON.stringify(changed.listing)],
+          arguments: [
+            raw,
+            JSON.stringify(changed.listing),
+            ...(moved ? [String(Date.parse(changed.listing.expiresAt))] : []),
+          ],
         }),
       );
-      if (outcome === 1) return changed;
+      if (outcome === 1) {
+        if (moved) await this.rescore(changed.listing);
+        return changed;
+      }
       if (outcome === -1) return null;
     }
 
     throw new ConflictException({ message: 'The listing is changing; try again' });
+  }
+
+  /**
+   * A listing whose end moved: its owner's and every requester's set score it
+   * by the new end, so it is neither trimmed early nor kept late. `XX`: a
+   * player who withdrew is not added back.
+   */
+  private async rescore(listing: StoredListing): Promise<void> {
+    const score = Date.parse(listing.expiresAt);
+    const requesters = new Set(
+      [...listing.pending, ...listing.approved, ...listing.rejected].map((r) => r.battleNetId),
+    );
+    const batch = this.redis.client
+      .multi()
+      .zAdd(
+        this.ownerKey(listing.owner.battleNetId),
+        { score, value: listing.id },
+        { condition: 'XX' },
+      );
+    for (const battleNetId of requesters) {
+      batch.zAdd(this.requestsKey(battleNetId), { score, value: listing.id }, { condition: 'XX' });
+    }
+    await batch.exec();
   }
 
   async delete(listing: StoredListing): Promise<void> {

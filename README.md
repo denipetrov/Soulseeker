@@ -194,6 +194,7 @@ Races Blizzard adds are read by the same daily job.
 | `GET /lfg/listings?type=&region=&role=&class=&spec=&bracket=&dungeon=&raid=&difficulty=&page=` | Listings, newest first, paged; every filter optional |
 | `GET /lfg/listings/:id` | One listing |
 | `POST /lfg/listings` | Post a PvP (2v2, 3v3, rbg), Mythic+, raid or guild listing as one of the caller's characters |
+| `PUT /lfg/listings/:id` | Edit the caller's listing: the whole listing as posted; type, poster, bracket, raid and guild stay |
 | `DELETE /lfg/listings/:id` | Remove the caller's listing |
 | `POST /lfg/listings/:id/requests`, `DELETE /lfg/listings/:id/requests/mine` | Ask to join as one of the caller's characters; withdraw or leave |
 | `POST /lfg/listings/:id/requests/:requestId/approve` \| `reject` | The poster decides a request (reject also removes an approved player) |

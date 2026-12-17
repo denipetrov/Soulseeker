@@ -217,6 +217,117 @@ export class ListingsService {
     return viewOf(await this.find(id), viewer);
   }
 
+  /**
+   * The poster changes their listing. The body is a whole listing, as posted;
+   * what the cards on it were read for stays: the type, the poster, the PvP
+   * bracket, the raid, the guild and the Mythic+ season. Requests stay as
+   * they are, whatever changed. New `slots` (or a guild's `endsAt`) move the
+   * listing's end.
+   */
+  async edit(battleNetId: number, id: string, body: CreateListingBody): Promise<ListingView> {
+    const before = await this.find(id);
+    if (before.owner.battleNetId !== battleNetId) throw notOwner();
+    const owner = before.owner.character;
+    if (
+      body.character.region !== owner.region ||
+      body.character.realmSlug !== owner.realmSlug ||
+      nameKey(body.character.characterName) !== nameKey(owner.characterName)
+    ) {
+      throw invalid('character', 'The poster of a listing cannot change');
+    }
+    if (body.type !== before.type) {
+      throw invalid('type', `A ${before.type} listing cannot become ${body.type}`);
+    }
+    // Read before the change: it may call Raider.io's catalogue.
+    const mplus =
+      body.type === 'mplus' && before.type === 'mplus'
+        ? await this.mplusDetailsIn(before.details.season, body)
+        : null;
+
+    const updated = await this.store.update(id, (listing) => {
+      const now = new Date().toISOString();
+      const common = {
+        updatedAt: now,
+        language: body.language,
+        faction: body.faction,
+        roles: body.roles,
+        specs: body.specs,
+        message: body.message,
+        discordUrl: body.discordUrl,
+      };
+      const lastEnd = (slots: { end: string }[]) =>
+        slots.reduce((last, slot) => (slot.end > last ? slot.end : last), slots[0].end);
+
+      let next: StoredListing;
+      if (body.type === 'pvp' && listing.type === 'pvp') {
+        if (body.bracket !== listing.details.bracket) {
+          throw invalid('bracket', 'The bracket cannot change: post a new listing');
+        }
+        next = {
+          ...listing,
+          ...common,
+          details: { ...listing.details, minRating: body.minRating },
+          slots: body.slots,
+          expiresAt: lastEnd(body.slots),
+        };
+      } else if (body.type === 'mplus' && listing.type === 'mplus') {
+        next = {
+          ...listing,
+          ...common,
+          details: mplus!,
+          slots: body.slots,
+          expiresAt: lastEnd(body.slots),
+        };
+      } else if (body.type === 'raid' && listing.type === 'raid') {
+        if (body.raid !== listing.details.raid.slug) {
+          throw invalid('raid', 'The raid cannot change: post a new listing');
+        }
+        const capacity = body.groupSize - 1;
+        if (capacity < listing.approved.length) {
+          throw new ConflictException({
+            message: `${listing.approved.length} players are approved: groupSize must be at least ${listing.approved.length + 1}`,
+          });
+        }
+        next = {
+          ...listing,
+          ...common,
+          details: {
+            ...listing.details,
+            difficulty: body.difficulty as Difficulty,
+            groupSize: body.groupSize,
+          },
+          slots: body.slots,
+          expiresAt: lastEnd(body.slots),
+          capacity,
+        };
+      } else if (body.type === 'guild' && listing.type === 'guild') {
+        if (
+          nameKey(body.guildName) !== nameKey(listing.details.guildName) ||
+          body.guildRealmSlug !== listing.details.realmSlug
+        ) {
+          throw invalid('guildName', 'The guild cannot change: post a new listing');
+        }
+        next = {
+          ...listing,
+          ...common,
+          details: {
+            ...listing.details,
+            days: body.days,
+            hours: body.hours,
+            timeZone: body.timeZone,
+          },
+          expiresAt: body.endsAt,
+        };
+      } else {
+        throw invalid('type', `A ${listing.type} listing cannot become ${body.type}`);
+      }
+      return { listing: next, result: null };
+    });
+    if (!updated) throw gone(id);
+
+    return viewOf(updated.listing, battleNetId);
+  }
+
   async remove(battleNetId: number, id: string): Promise<void> {
     const listing = await this.find(id);
     if (listing.owner.battleNetId !== battleNetId) throw notOwner();
@@ -448,6 +559,14 @@ export class ListingsService {
     )?.season;
     if (!season) throw invalid('dungeons', `No Mythic+ season is running in ${region}`);
 
+    return this.mplusDetailsIn(season, body);
+  }
+
+  /** The listing's dungeons, each checked to be one of `season`'s. */
+  private async mplusDetailsIn(
+    season: string,
+    body: Extract<CreateListingBody, { type: 'mplus' }>,
+  ): Promise<MplusDetails> {
     const bySlug = new Map(body.dungeons.map((entry) => [entry.dungeon, entry.keyLevel]));
     const dungeons = await Promise.all(
       [...bySlug].map(async ([slug, keyLevel]) => {

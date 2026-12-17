@@ -555,6 +555,162 @@ describe('joining', () => {
   });
 });
 
+describe('editing', () => {
+  const redisClient = async () =>
+    app.app.get((await import('../src/redis/redis.service.js')).RedisService).client;
+
+  it('changes what may change, keeps the requests, and moves the end everywhere', async () => {
+    const listing = await post(pvpListing({ bracket: '3v3' }));
+    const path = `/lfg/listings/${listing.id}`;
+    await call('POST', `${path}/requests`, as(ROGUE_PLAYER), { character: stabby });
+
+    const later = [{ start: inHours(20), end: inHours(26) }];
+    const edited = await call(
+      'PUT',
+      path,
+      as(POSTER),
+      pvpListing({
+        bracket: '3v3',
+        minRating: 2100,
+        roles: ['healer'],
+        specs: [],
+        message: 'Now LF a healer',
+        discordUrl: null,
+        faction: 'horde',
+        slots: later,
+      }),
+    );
+
+    expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+    expect(edited.body).toMatchObject({
+      id: listing.id,
+      createdAt: listing.createdAt,
+      details: { bracket: '3v3', minRating: 2100 },
+      roles: ['healer'],
+      specs: [],
+      message: 'Now LF a healer',
+      discordUrl: null,
+      faction: 'horde',
+      slots: later,
+      expiresAt: later[0].end,
+      pendingCount: 1,
+    });
+    expect(edited.body.updatedAt > listing.updatedAt).toBe(true);
+
+    const redis = await redisClient();
+    const ttl = await redis.pTTL(`${app.redisPrefix}lfg:listing:${listing.id}`);
+    expect(ttl).toBeGreaterThan(25.9 * 3_600_000);
+    const end = Date.parse(later[0].end);
+    expect(await redis.zScore(`${app.redisPrefix}lfg:owner:${POSTER.id}`, listing.id)).toBe(end);
+    expect(
+      await redis.zScore(`${app.redisPrefix}lfg:requests:${ROGUE_PLAYER.id}`, listing.id),
+    ).toBe(end);
+    // A player who never asked is not given the listing.
+    expect(await redis.exists(`${app.redisPrefix}lfg:requests:${MAGE_PLAYER.id}`)).toBe(0);
+  });
+
+  it('refuses another account, and a change of type, poster, bracket, raid or guild', async () => {
+    const listing = await post(pvpListing());
+    const path = `/lfg/listings/${listing.id}`;
+
+    expect((await call('PUT', path, as(ROGUE_PLAYER), pvpListing())).status).toBe(403);
+    expect((await call('PUT', path, anonymous, pvpListing())).status).toBe(403);
+    expect((await call('PUT', path, as(POSTER), pvpListing({ bracket: '3v3' }))).status).toBe(422);
+    expect(
+      (
+        await call(
+          'PUT',
+          path,
+          as(POSTER),
+          pvpListing({ character: { ...healz, characterName: 'Other' } }),
+        )
+      ).status,
+    ).toBe(422);
+    expect(
+      (
+        await call('PUT', path, as(POSTER), {
+          type: 'mplus',
+          character: healz,
+          message: 'x',
+          slots: slots(),
+        })
+      ).status,
+    ).toBe(422);
+    expect((await call('PUT', path, as(POSTER), pvpListing({ message: '<b>x</b>' }))).status).toBe(
+      400,
+    );
+    expect((await call('PUT', '/lfg/listings/q3Zk1fP0aB9x', as(POSTER), pvpListing())).status).toBe(
+      404,
+    );
+
+    const guild = {
+      type: 'guild',
+      character: healz,
+      guildName: 'Example Guild',
+      guildRealmSlug: 'tarren-mill',
+      days: ['friday'],
+      hours: { start: '18:30', end: '22:00' },
+      timeZone: 'Europe/Berlin',
+      endsAt: inHours(24 * 20),
+      message: 'Recruiting',
+    };
+    const recruiting = await post(guild);
+    const guildPath = `/lfg/listings/${recruiting.id}`;
+    expect(
+      (await call('PUT', guildPath, as(POSTER), { ...guild, guildName: 'Another Guild' })).status,
+    ).toBe(422);
+    const sooner = inHours(24 * 5);
+    const moved = await call('PUT', guildPath, as(POSTER), {
+      ...guild,
+      days: ['tuesday', 'sunday'],
+      endsAt: sooner,
+    });
+    expect(moved.status).toBe(200);
+    expect(moved.body).toMatchObject({
+      details: { guildName: 'Example Guild', days: ['tuesday', 'sunday'] },
+      expiresAt: sooner,
+    });
+  });
+
+  it('keeps a raid big enough for the players approved, and its raid', async () => {
+    const raid = {
+      type: 'raid',
+      character: healz,
+      raid: 'the-venomous-abyss',
+      difficulty: 'heroic',
+      groupSize: 3,
+      message: 'Heroic clear',
+      slots: slots(),
+    };
+    const listing = await post(raid);
+    const path = `/lfg/listings/${listing.id}`;
+    for (const [user, character] of [
+      [ROGUE_PLAYER, stabby],
+      [MAGE_PLAYER, blinky],
+    ] as const) {
+      await call('POST', `${path}/requests`, as(user), { character });
+    }
+    for (const request of (await call('GET', path, as(POSTER))).body.pending as Json[]) {
+      await call('POST', `${path}/requests/${request.id}/approve`, as(POSTER));
+    }
+
+    expect((await call('PUT', path, as(POSTER), { ...raid, groupSize: 2 })).status).toBe(409);
+    expect((await call('PUT', path, as(POSTER), { ...raid, raid: 'other-raid' })).status).toBe(422);
+    const bigger = await call('PUT', path, as(POSTER), {
+      ...raid,
+      difficulty: 'mythic',
+      groupSize: 20,
+    });
+    expect(bigger.status).toBe(200);
+    expect(bigger.body).toMatchObject({
+      details: { difficulty: 'mythic', groupSize: 20 },
+      capacity: 19,
+      full: false,
+    });
+    expect(bigger.body.approved).toHaveLength(2);
+  });
+});
+
 describe('browsing', () => {
   it('pages through listings, newest first, filtered by role, class, spec, bracket, dungeon and raid', async () => {
     // Rogues only.
@@ -658,7 +814,7 @@ describe('browsing', () => {
     expect((await moderate(ADMIN_KEY)).status).toBe(404);
   });
 
-  it('lets the front end’s origin send DELETE', async () => {
+  it('lets the front end’s origin send PUT and DELETE', async () => {
     const preflight = await fetch(`${app.url}/lfg/listings/q3Zk1fP0aB9x`, {
       method: 'OPTIONS',
       headers: {
@@ -671,5 +827,6 @@ describe('browsing', () => {
     expect(preflight.status).toBe(204);
     expect(preflight.headers.get('access-control-allow-origin')).toBe(TEST_ORIGIN);
     expect(preflight.headers.get('access-control-allow-methods')).toContain('DELETE');
+    expect(preflight.headers.get('access-control-allow-methods')).toContain('PUT');
   });
 });

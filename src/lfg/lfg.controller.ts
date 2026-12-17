@@ -8,6 +8,7 @@ import {
   HttpStatus,
   Param,
   Post,
+  Put,
   Query,
   Req,
 } from '@nestjs/common';
@@ -214,6 +215,42 @@ export class LfgController {
     @Body(new ZodValidationPipe(createListingSchema, 'listing')) body: CreateListingBody,
   ): Promise<ListingView> {
     return this.listings.create(accountOf(req), body);
+  }
+
+  /** `PUT /lfg/listings/:id` */
+  @Put('listings/:id')
+  @RequireScopes(ACCOUNT_SCOPE)
+  @ApiOperation({
+    summary: 'Edit one of the caller’s listings',
+    description:
+      'The whole listing, as `POST /lfg/listings` takes it, prefilled from the listing. What the ' +
+      'cards on it were read for cannot change, and answers 422: `type`, `character` (the ' +
+      'poster), the PvP `bracket`, the `raid`, the guild (`guildName`, `guildRealmSlug`); a ' +
+      'Mythic+ listing keeps its season, so its `dungeons` must be of that season. Everything ' +
+      'else can: message, Discord, language, faction, roles and specs, minimum rating or key ' +
+      'level, dungeons, raid difficulty and size, guild days and hours, and the times. New ' +
+      '`slots` (or a guild’s `endsAt`) move the listing’s end, within ' +
+      `${MAX_LISTING_DAYS} days of now. Requests stay as they are, whatever changed: the ` +
+      'poster decides on them as before.',
+  })
+  @ApiZodBody(createListingSchema)
+  @ApiOkResponse({ description: 'The listing.', schema: { example: EXAMPLE } })
+  @ApiBadRequestResponse({ description: 'A malformed body.' })
+  @ApiForbiddenResponse({ description: 'Not the poster, or not a Battle.net login.' })
+  @ApiNotFoundResponse({ description: 'No such listing, or it has ended.' })
+  @ApiUnprocessableEntityResponse({
+    description:
+      'A change of type, poster, bracket, raid or guild, or a dungeon not of the season.',
+  })
+  @ApiConflictResponse({
+    description: 'A raid `groupSize` too small for the players already approved.',
+  })
+  edit(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', new ZodValidationPipe(idSchema, 'listing id')) id: string,
+    @Body(new ZodValidationPipe(createListingSchema, 'listing')) body: CreateListingBody,
+  ): Promise<ListingView> {
+    return this.listings.edit(accountOf(req), id, body);
   }
 
   /** `DELETE /lfg/listings/:id` */
