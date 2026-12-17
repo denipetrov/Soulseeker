@@ -2063,9 +2063,9 @@ Common to all:
 
 - **Fields.** `character` (the poster's own), `language`, `faction`, `roles` and `specs`
   (empty means any; pairs checked with the spec table), `message` (≤ 500), `discordUrl`.
-  The BattleTag comes from the login, never the body. With both `roles` and `specs`, each
-  class or spec must have a spec in one of the roles (`fillsAnyRole`): "a healer, death
-  knights only" is 400 `specs.0` "cannot fill healer".
+  The BattleTag comes from the login, never the body. `roles` and `specs` are separate
+  wishes, as for the two others of a 3v3: `roles: [healer]`, `specs: [mage/fire]` is "a
+  healer, and a fire mage", not "a healing fire mage".
 - **Windows.** `slots` (pvp, mplus, raid): 1–20 windows, each ≤ 24 h, ending in the future
   and within 30 days. The listing ends with the last one.
 - **Plain text.** `plainTextSchema` (`plain-text.ts`) cleans `message` and the join `note`
@@ -2103,10 +2103,10 @@ Common to all:
   - Every change is compare-and-set (a Lua script, `SET … KEEPTTL`, 5 tries, then 409).
 - **Browsing.** `GET /lfg/listings` reads the newest 1000 listings, filters them in memory
   and pages the result. `role`, `class` and `spec` go through `wantsPlayer` (`wanted.ts`):
-  a listing matches when some spec of the asked class (or the asked spec) is among its
-  classes and specs and fills one of its roles, each spec by its role in the spec table.
-  A healer listing of any class is no match for `class=deathknight`; `role` alone on a
-  listing naming only rogues is no match for `tank`.
+  a listing matches when it names nothing, or some spec of the asked class (or the asked
+  spec) is one of the classes or specs it names, or has one of the roles it names (each
+  spec's role from the spec table), in the asked `role` if any. A healer listing is no
+  match for `class=deathknight`; a rogues-only listing is no match for `role=tank`.
   `bracket`, `dungeon`, `raid` and `difficulty` keep to their type;
   a listing for any dungeon matches every `dungeon`. Hidden posters are left out, and
   their listings answer 404.

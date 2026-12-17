@@ -19,9 +19,7 @@ import {
   NOTE_MAX,
   WEEKDAYS,
 } from '../lfg.constants.js';
-import type { Role } from '../lfg.types.js';
 import { discordInviteSchema, plainTextSchema } from '../plain-text.js';
-import { fillsAnyRole } from '../wanted.js';
 
 export const LISTING_REGIONS = ['us', 'eu', 'kr', 'tw'] as const;
 const ROLES = ['tank', 'healer', 'dps'] as const;
@@ -252,20 +250,12 @@ const guildListing = z
  * the caller's own characters as the poster; the BattleTag comes from the
  * login.
  */
-export const createListingSchema = z
-  .discriminatedUnion('type', [pvpListing, mplusListing, raidListing, guildListing])
-  .superRefine((listing, ctx) => {
-    // Every class or spec asked for must be able to fill a role asked for.
-    listing.specs.forEach((entry, index) => {
-      if (!fillsAnyRole(entry, listing.roles as Role[])) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['specs', index],
-          message: `cannot fill ${listing.roles.join(' or ')}`,
-        });
-      }
-    });
-  });
+export const createListingSchema = z.discriminatedUnion('type', [
+  pvpListing,
+  mplusListing,
+  raidListing,
+  guildListing,
+]);
 export type CreateListingBody = z.infer<typeof createListingSchema>;
 
 /** `POST /lfg/listings/:id/requests`: which of the caller's characters asks, and a note. */

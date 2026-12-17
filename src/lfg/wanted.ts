@@ -7,7 +7,11 @@ interface Pair {
   spec: string;
 }
 
-/** What a listing is looking for: empty lists mean anyone. */
+/**
+ * What a listing is looking for. `roles` and `specs` are separate wishes, as
+ * for the two other players of a 3v3: "a healer, and a fire mage". A player
+ * answers by meeting either; when neither names anything, anyone does.
+ */
 export interface Wanted {
   roles: readonly Role[];
   specs: readonly WantedSpec[];
@@ -27,54 +31,41 @@ const pairsOf = (cls: string, spec?: string | null): Pair[] =>
   (spec ? [spec] : specsOf(cls)).map((each) => ({ class: cls, spec: each }));
 
 /**
- * Whether a listing takes the spec: it is among the listing's classes or specs
- * (when it names any) and fills one of its roles (when it names any). Roles
- * are the spec's own, from the spec table: a death knight has no healer spec,
- * so a listing for a healer never takes one.
+ * Whether a listing takes the spec: it names nothing, or the spec is one of
+ * the classes or specs it names, or the spec's own role (from the spec table)
+ * is one of the roles it names.
  */
 function takes(wanted: Wanted, pair: Pair): boolean {
-  const inSpecs =
-    wanted.specs.length === 0 ||
-    wanted.specs.some(
-      (entry) => entry.class === pair.class && (entry.spec === null || entry.spec === pair.spec),
-    );
-  if (!inSpecs) return false;
-  if (wanted.roles.length === 0) return true;
+  if (wanted.roles.length === 0 && wanted.specs.length === 0) return true;
+
+  const named = wanted.specs.some(
+    (entry) => entry.class === pair.class && (entry.spec === null || entry.spec === pair.spec),
+  );
+  if (named) return true;
 
   const role = roleOf(pair);
   return role !== null && wanted.roles.includes(role);
 }
 
 /**
- * Whether a listing could take a player of this class, spec and role. Without
- * a class, the classes the listing names are tried, or, when it names none,
- * only the role is compared.
+ * Whether a listing could take a player of this class, spec and role: some
+ * spec of the class (or the spec) that the listing takes, in the role when
+ * one is given. A healer listing takes no death knight: none of its specs
+ * heals.
  */
 export function wantsPlayer(wanted: Wanted, player: Player): boolean {
   if (!player.class && !player.role) return true;
 
-  const candidates = player.class
-    ? pairsOf(player.class, player.spec)
-    : wanted.specs.flatMap((entry) => pairsOf(entry.class, entry.spec));
-
-  // No class asked and none named: any class, so only the roles count.
-  if (!player.class && wanted.specs.length === 0) {
-    return wanted.roles.length === 0 || wanted.roles.includes(player.role!);
+  if (!player.class) {
+    // A role alone: named outright, or the role of a class or spec named.
+    if (wanted.roles.length === 0 && wanted.specs.length === 0) return true;
+    if (wanted.roles.includes(player.role!)) return true;
+    return wanted.specs.some((entry) =>
+      pairsOf(entry.class, entry.spec).some((pair) => roleOf(pair) === player.role),
+    );
   }
 
-  return candidates.some(
+  return pairsOf(player.class, player.spec).some(
     (pair) => takes(wanted, pair) && (!player.role || roleOf(pair) === player.role),
   );
-}
-
-/**
- * Whether a wanted class or spec can fill any of `roles`: posting a healer
- * listing that asks for death knights is refused, as no one could answer it.
- */
-export function fillsAnyRole(entry: WantedSpec, roles: readonly Role[]): boolean {
-  if (roles.length === 0) return true;
-  return pairsOf(entry.class, entry.spec).some((pair) => {
-    const role = roleOf(pair);
-    return role !== null && roles.includes(role);
-  });
 }

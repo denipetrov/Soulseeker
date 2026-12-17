@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Role, WantedSpec } from './lfg.types.js';
-import { fillsAnyRole, wantsPlayer } from './wanted.js';
+import { wantsPlayer } from './wanted.js';
 
 const wanted = (roles: Role[], specs: WantedSpec[] = []) => ({ roles, specs });
 
@@ -25,10 +25,23 @@ describe('wantsPlayer', () => {
     expect(wantsPlayer(disc, { class: 'priest', spec: 'holy' })).toBe(false);
   });
 
+  it('takes roles and specs as separate wishes: "a healer, and a fire mage"', () => {
+    const arena = wanted(['healer'], [{ class: 'mage', spec: 'fire' }]);
+
+    expect(wantsPlayer(arena, { class: 'mage' })).toBe(true);
+    expect(wantsPlayer(arena, { class: 'mage', spec: 'fire' })).toBe(true);
+    expect(wantsPlayer(arena, { class: 'mage', spec: 'frost' })).toBe(false);
+    expect(wantsPlayer(arena, { class: 'priest', spec: 'discipline' })).toBe(true);
+    expect(wantsPlayer(arena, { class: 'deathknight' })).toBe(false);
+    expect(wantsPlayer(arena, { role: 'healer' })).toBe(true);
+    expect(wantsPlayer(arena, { role: 'dps' })).toBe(true);
+    expect(wantsPlayer(arena, { role: 'tank' })).toBe(false);
+    expect(wantsPlayer(arena, { class: 'mage', role: 'healer' })).toBe(false);
+  });
+
   it('compares a role with the roles named, or with the named classes’ specs', () => {
     expect(wantsPlayer(wanted([]), { role: 'tank' })).toBe(true);
     expect(wantsPlayer(wanted(['dps']), { role: 'tank' })).toBe(false);
-    // No role named, but only rogues: no rogue tanks.
     expect(wantsPlayer(wanted([], [{ class: 'rogue', spec: null }]), { role: 'tank' })).toBe(false);
     expect(wantsPlayer(wanted([], [{ class: 'druid', spec: null }]), { role: 'tank' })).toBe(true);
   });
@@ -42,14 +55,5 @@ describe('wantsPlayer', () => {
   it('takes anyone when nothing is asked or wanted', () => {
     expect(wantsPlayer(wanted([]), {})).toBe(true);
     expect(wantsPlayer(wanted(['healer']), {})).toBe(true);
-  });
-});
-
-describe('fillsAnyRole', () => {
-  it('needs one spec of the class, or the spec, in a wanted role', () => {
-    expect(fillsAnyRole({ class: 'deathknight', spec: null }, ['healer'])).toBe(false);
-    expect(fillsAnyRole({ class: 'deathknight', spec: null }, ['healer', 'tank'])).toBe(true);
-    expect(fillsAnyRole({ class: 'priest', spec: 'shadow' }, ['healer'])).toBe(false);
-    expect(fillsAnyRole({ class: 'priest', spec: 'shadow' }, [])).toBe(true);
   });
 });

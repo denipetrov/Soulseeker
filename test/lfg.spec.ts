@@ -322,16 +322,21 @@ describe('posting', () => {
       pvpListing({ specs: [{ class: 'deathknight', spec: 'discipline' }] }),
     );
     expect(badSpec.status).toBe(400);
+  });
 
-    // No one could answer: no death knight heals.
-    const noOne = await call(
-      'POST',
-      '/lfg/listings',
-      as(POSTER),
-      pvpListing({ roles: ['healer'], specs: [{ class: 'deathknight' }] }),
+  it('takes roles and specs as separate wishes: a healer, and a fire mage', async () => {
+    const arena = await post(
+      pvpListing({ bracket: '3v3', roles: ['healer'], specs: [{ class: 'mage', spec: 'fire' }] }),
     );
-    expect(noOne.status).toBe(400);
-    expect(noOne.body.issues).toEqual([{ path: 'specs.0', message: 'cannot fill healer' }]);
+    const ids = async (query: string) =>
+      ((await call('GET', `/lfg/listings${query}`, anonymous)).body.listings as Json[]).map(
+        (listing) => listing.id,
+      );
+
+    expect(await ids('?class=mage&spec=fire')).toEqual([arena.id]);
+    expect(await ids('?class=priest')).toEqual([arena.id]);
+    expect(await ids('?class=mage&spec=frost')).toEqual([]);
+    expect(await ids('?class=deathknight')).toEqual([]);
   });
 
   it('takes no anonymous poster', async () => {
@@ -552,7 +557,8 @@ describe('joining', () => {
 
 describe('browsing', () => {
   it('pages through listings, newest first, filtered by role, class, spec, bracket, dungeon and raid', async () => {
-    const pvp = await post(pvpListing());
+    // Rogues only.
+    const pvp = await post(pvpListing({ roles: [] }));
     const mplus = await post({
       type: 'mplus',
       character: healz,
