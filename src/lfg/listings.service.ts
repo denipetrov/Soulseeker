@@ -42,6 +42,7 @@ import type {
   StoredRequest,
 } from './lfg.types.js';
 import { ListingsStore } from './listings.store.js';
+import { wantsPlayer } from './wanted.js';
 
 const newId = () => randomBytes(9).toString('base64url');
 
@@ -533,16 +534,9 @@ function matches(listing: StoredListing, query: BrowseQuery): boolean {
   if (query.region && listing.region !== query.region) return false;
   if (query.language && listing.language !== query.language) return false;
   if (query.faction && listing.faction && listing.faction !== query.faction) return false;
-  if (query.role && listing.roles.length > 0 && !listing.roles.includes(query.role)) return false;
-  if (
-    query.class &&
-    listing.specs.length > 0 &&
-    !listing.specs.some(
-      (wanted) =>
-        wanted.class === query.class &&
-        (!query.spec || wanted.spec === null || wanted.spec === query.spec),
-    )
-  ) {
+  // Role, class and spec together, through each spec's role: a listing for a
+  // healer is no match for `class=deathknight`.
+  if (!wantsPlayer(listing, { class: query.class, spec: query.spec, role: query.role })) {
     return false;
   }
   if (query.bracket && (listing.type !== 'pvp' || listing.details.bracket !== query.bracket)) {

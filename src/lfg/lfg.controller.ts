@@ -141,7 +141,9 @@ export class LfgController {
     summary: 'Listings, newest first, a page at a time',
     description:
       'Every filter is optional. `type` keeps to one kind (`pvp`, `mplus`, `raid`, `guild`); ' +
-      '`role` and `class` (with `spec`, optionally) keep listings looking for it, or for any; ' +
+      '`role`, `class` and `spec` keep listings that would take such a player: one of the ' +
+      'classes or specs they name (or any), in one of the roles they name (or any), each ' +
+      'spec by its own role, so a listing for a healer is no match for `class=deathknight`; ' +
       '`faction` keeps listings of it or of either; `bracket` (PvP), `dungeon` (Mythic+, a ' +
       'listing for any dungeon included), `raid` and `difficulty` (raid) keep to their type. ' +
       'Listings of hidden players are left out; full listings stay, with `full: true`. ' +

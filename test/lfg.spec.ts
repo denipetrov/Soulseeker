@@ -322,6 +322,16 @@ describe('posting', () => {
       pvpListing({ specs: [{ class: 'deathknight', spec: 'discipline' }] }),
     );
     expect(badSpec.status).toBe(400);
+
+    // No one could answer: no death knight heals.
+    const noOne = await call(
+      'POST',
+      '/lfg/listings',
+      as(POSTER),
+      pvpListing({ roles: ['healer'], specs: [{ class: 'deathknight' }] }),
+    );
+    expect(noOne.status).toBe(400);
+    expect(noOne.body.issues).toEqual([{ path: 'specs.0', message: 'cannot fill healer' }]);
   });
 
   it('takes no anonymous poster', async () => {
@@ -546,8 +556,8 @@ describe('browsing', () => {
     const mplus = await post({
       type: 'mplus',
       character: healz,
-      roles: ['tank'],
-      specs: [{ class: 'mage', spec: 'frost' }],
+      // A healer, of any class.
+      roles: ['healer'],
       dungeons: [{ dungeon: 'murder-row' }],
       message: 'Key',
       slots: slots(),
@@ -570,10 +580,16 @@ describe('browsing', () => {
 
     expect(await ids('')).toEqual([raid.id, mplus.id, pvp.id]);
     expect(await ids('?type=mplus')).toEqual([mplus.id]);
-    expect(await ids('?role=tank')).toEqual([raid.id, mplus.id]);
+    expect(await ids('?role=tank')).toEqual([raid.id]);
+    expect(await ids('?role=healer')).toEqual([raid.id, mplus.id]);
+    expect(await ids('?role=dps')).toEqual([raid.id, pvp.id]);
+    // Classes go through their specs' roles: no death knight or rogue heals.
+    expect(await ids('?class=deathknight')).toEqual([raid.id]);
     expect(await ids('?class=rogue')).toEqual([raid.id, pvp.id]);
-    expect(await ids('?class=mage&spec=fire')).toEqual([raid.id]);
-    expect(await ids('?class=mage&spec=frost')).toEqual([raid.id, mplus.id]);
+    expect(await ids('?class=priest')).toEqual([raid.id, mplus.id]);
+    expect(await ids('?class=priest&spec=shadow')).toEqual([raid.id]);
+    expect(await ids('?class=priest&spec=discipline')).toEqual([raid.id, mplus.id]);
+    expect(await ids('?class=rogue&role=healer')).toEqual([]);
     expect(await ids('?bracket=2v2')).toEqual([pvp.id]);
     expect(await ids('?bracket=3v3')).toEqual([]);
     expect(await ids('?dungeon=murder-row')).toEqual([mplus.id]);
