@@ -118,6 +118,20 @@ export class AccountCharactersService {
     return { characters: await this.standings.of(characters), fetchedAt, stale };
   }
 
+  /**
+   * The account's BattleTag and characters, as `characters` reads them
+   * (standings aside): what routes acting as one of the characters check.
+   * Null when the account is gone (logged out).
+   */
+  async account(
+    battleNetId: number,
+  ): Promise<{ battletag: string; characters: AccountCharacter[] } | null> {
+    const account = await this.accounts.find(battleNetId);
+    if (!account) return null;
+
+    return { battletag: account.battletag, characters: (await this.list(battleNetId)).characters };
+  }
+
   private async list(
     battleNetId: number,
   ): Promise<{ characters: AccountCharacter[]; fetchedAt: string | null; stale: boolean }> {

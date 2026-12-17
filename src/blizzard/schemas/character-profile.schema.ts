@@ -13,7 +13,8 @@ export const characterProfileSchema = z.object({
   active_spec: namedRef.optional(),
   faction: z.object({ type: z.string(), name: z.string() }).optional(),
   gender: z.object({ type: z.string(), name: z.string() }).optional(),
-  guild: namedRef.optional(),
+  // The realm tells two guilds of one name apart: a guild post checks both.
+  guild: namedRef.extend({ realm: z.object({ slug: z.string() }).optional() }).optional(),
   realm: z.object({ id: z.number().int(), name: z.string(), slug: z.string() }),
   // e.g. "Galactic Gladiator {name}". Absent when no title is equipped.
   active_title: namedRef.extend({ display_string: z.string() }).optional(),

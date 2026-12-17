@@ -187,6 +187,18 @@ Races Blizzard adds are read by the same daily job.
 | --- | --- |
 | `GET /twitch/streams?locale=de_DE&featured=login1,login2` | The 10 live World of Warcraft streams with the most viewers in the site's language, English filling the rest; live featured streamers first |
 
+**Looking for group** (`/lfg/*`; reading takes any token, the rest a Battle.net login)
+
+| Route | Purpose |
+| --- | --- |
+| `GET /lfg/listings?type=&region=&role=&class=&spec=&bracket=&dungeon=&raid=&difficulty=&page=` | Listings, newest first, paged; every filter optional |
+| `GET /lfg/listings/:id` | One listing |
+| `POST /lfg/listings` | Post a PvP (2v2, 3v3, rbg), Mythic+, raid or guild listing as one of the caller's characters |
+| `DELETE /lfg/listings/:id` | Remove the caller's listing |
+| `POST /lfg/listings/:id/requests`, `DELETE /lfg/listings/:id/requests/mine` | Ask to join as one of the caller's characters; withdraw or leave |
+| `POST /lfg/listings/:id/requests/:requestId/approve` \| `reject` | The poster decides a request (reject also removes an approved player) |
+| `GET /lfg/mine` | The caller's listings, and the listings they asked to join |
+
 **Hidden players and guilds**
 
 | Route | Purpose |

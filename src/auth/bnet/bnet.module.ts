@@ -18,5 +18,6 @@ import { MeController } from './me.controller.js';
   imports: [AuthModule, BlizzardModule, RankwardenModule, SeasonsModule],
   controllers: [BattleNetLoginController, MeController],
   providers: [BattleNetOAuthClient, AccountCharactersService, AccountStandings],
+  exports: [AccountCharactersService],
 })
 export class BattleNetModule {}

@@ -18,11 +18,15 @@ storage:
   size: 1Gi
 
 # The ceiling Redis holds itself to, kept below the container's memory limit.
-maxmemory: 256mb
+# Raised from 256mb for LFG listings (`lfg:*`), which are user data, not cache.
+maxmemory: 512mb
 # Every key Soulseeker writes carries a TTL, so `volatile-lru` only ever evicts
 # what would expire anyway — cache entries first, in practice — and never
 # refuses a write. Under `noeviction` a full Redis would refuse to issue
-# tokens, which is worse than a colder cache.
+# tokens, which is worse than a colder cache. The cost: LFG listings carry a
+# TTL too (their end), so a Redis at its ceiling may evict one early. Watch
+# `used_memory` and `evicted_keys`; listings are small (a few KB), and the
+# cache entries around them go first while they are the least recently used.
 maxmemoryPolicy: volatile-lru
 
 resources:
@@ -30,7 +34,7 @@ resources:
     cpu: 50m
     memory: 128Mi
   limits:
-    memory: 384Mi
+    memory: 768Mi
 
 # Pods allowed to connect: those in this namespace carrying this label (set by
 # the Soulseeker chart). Everything else is refused.
