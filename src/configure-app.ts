@@ -68,7 +68,8 @@ export function configureApp(app: NestExpressApplication): void {
 
   app.enableCors({
     origin: config.get('CORS_ORIGINS', { infer: true }),
-    methods: ['GET', 'POST'],
+    // DELETE: removing an LFG listing, withdrawing a request.
+    methods: ['GET', 'POST', 'DELETE'],
     allowedHeaders: ['authorization', 'content-type'],
     exposedHeaders: ['retry-after', 'www-authenticate'],
     maxAge: 600,

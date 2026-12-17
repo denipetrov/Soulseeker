@@ -5,6 +5,7 @@ import {
   anonymousTokens,
   bootTestApp,
   resetRedis,
+  TEST_ORIGIN,
   type Json,
   type TestApp,
 } from './support/app.js';
@@ -593,5 +594,20 @@ describe('browsing', () => {
     expect((await call('DELETE', path, as(POSTER))).status).toBe(204);
     expect((await call('GET', path, anonymous)).status).toBe(404);
     expect((await call('GET', '/lfg/listings', anonymous)).body.total).toBe(0);
+  });
+
+  it('lets the front end’s origin send DELETE', async () => {
+    const preflight = await fetch(`${app.url}/lfg/listings/q3Zk1fP0aB9x`, {
+      method: 'OPTIONS',
+      headers: {
+        origin: TEST_ORIGIN,
+        'access-control-request-method': 'DELETE',
+        'access-control-request-headers': 'authorization',
+      },
+    });
+
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get('access-control-allow-origin')).toBe(TEST_ORIGIN);
+    expect(preflight.headers.get('access-control-allow-methods')).toContain('DELETE');
   });
 });
