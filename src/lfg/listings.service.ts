@@ -34,6 +34,7 @@ import type {
   Difficulty,
   ListingsPage,
   ListingView,
+  ModeratedListing,
   MplusDetails,
   MyListingsResponse,
   RequestView,
@@ -219,6 +220,27 @@ export class ListingsService {
     const listing = await this.find(id);
     if (listing.owner.battleNetId !== battleNetId) throw notOwner();
     await this.store.delete(listing);
+  }
+
+  /**
+   * Moderation: removes any listing, whoever posted it, a hidden poster's
+   * included. Answers what was removed, for the moderator's record.
+   */
+  async moderate(id: string): Promise<ModeratedListing> {
+    const listing = await this.store.get(id);
+    if (!listing) throw gone(id);
+    await this.store.delete(listing);
+
+    return {
+      id: listing.id,
+      type: listing.type,
+      region: listing.region,
+      createdAt: listing.createdAt,
+      owner: { battletag: listing.owner.battletag, character: listing.owner.character },
+      message: listing.message,
+      discordUrl: listing.discordUrl,
+      removedAt: new Date().toISOString(),
+    };
   }
 
   async mine(battleNetId: number): Promise<MyListingsResponse> {

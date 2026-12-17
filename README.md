@@ -198,6 +198,7 @@ Races Blizzard adds are read by the same daily job.
 | `POST /lfg/listings/:id/requests`, `DELETE /lfg/listings/:id/requests/mine` | Ask to join as one of the caller's characters; withdraw or leave |
 | `POST /lfg/listings/:id/requests/:requestId/approve` \| `reject` | The poster decides a request (reject also removes an approved player) |
 | `GET /lfg/mine` | The caller's listings, and the listings they asked to join |
+| `DELETE /admin/lfg/listings/:id` | Moderation: remove any listing (hate, violence, spam), answering what it was. Needs `X-Admin-Key: <ADMIN_API_KEY>`, not a visitor token |
 
 **Hidden players and guilds**
 
@@ -279,6 +280,7 @@ src/
   news/                       /news/*: Blue Tracker posts (forum_posts) and the forum client
   twitch/                     /twitch/streams: the live streams widget, Twitch Helix client
   hidden/                     POST /admin/hidden, and the hidden list every reader checks
+  lfg/                        /lfg/*: looking for group listings in Redis; /admin/lfg moderation
   health/  docs/              health endpoints; Swagger
 test/                         integration suite and its harness (test/support/)
 deploy/                       Helm charts (soulseeker, redis), scripts

@@ -42,6 +42,7 @@ const MAGE_PLAYER: BattleNetUser = {
   },
 };
 const USERS = [POSTER, ROGUE_PLAYER, MAGE_PLAYER];
+const ADMIN_KEY = 'test-admin-key-of-at-least-32-characters';
 
 /** Blizzard's profile of each character: spec id, item level, guild. */
 const PROFILES: Record<string, Json> = {
@@ -169,7 +170,11 @@ beforeAll(async () => {
   const fakeUrl = await upstream.start();
   app = await bootTestApp({
     upstream,
-    env: { ...battleNetEnv(fakeUrl), RATE_LIMIT_API_PER_MINUTE: '1000' },
+    env: {
+      ...battleNetEnv(fakeUrl),
+      RATE_LIMIT_API_PER_MINUTE: '1000',
+      ADMIN_API_KEY: ADMIN_KEY,
+    },
   });
 
   ({ db, drop } = await openTestDatabase(app.dbName));
@@ -594,6 +599,41 @@ describe('browsing', () => {
     expect((await call('DELETE', path, as(POSTER))).status).toBe(204);
     expect((await call('GET', path, anonymous)).status).toBe(404);
     expect((await call('GET', '/lfg/listings', anonymous)).body.total).toBe(0);
+  });
+
+  it('lets a moderator remove any listing with the admin key', async () => {
+    const listing = await post(pvpListing({ bracket: '3v3' }));
+    await call('POST', `/lfg/listings/${listing.id}/requests`, as(ROGUE_PLAYER), {
+      character: stabby,
+    });
+    const moderate = (key?: string) =>
+      fetch(`${app.url}/admin/lfg/listings/${listing.id}`, {
+        method: 'DELETE',
+        headers: key ? { 'x-admin-key': key } : {},
+      });
+
+    // A visitor's token is no admin key.
+    const withToken = await fetch(`${app.url}/admin/lfg/listings/${listing.id}`, {
+      method: 'DELETE',
+      headers: { authorization: `Bearer ${as(POSTER)}` },
+    });
+    expect(withToken.status).toBe(401);
+    expect((await moderate('wrong-key')).status).toBe(401);
+
+    const removed = await moderate(ADMIN_KEY);
+    expect(removed.status).toBe(200);
+    expect(await removed.json()).toMatchObject({
+      id: listing.id,
+      type: 'pvp',
+      owner: { battletag: 'Poster#1111', character: { characterName: 'Healz' } },
+      message: listing.message,
+    });
+
+    expect((await call('GET', `/lfg/listings/${listing.id}`, anonymous)).status).toBe(404);
+    expect((await call('GET', '/lfg/listings', anonymous)).body.total).toBe(0);
+    expect((await call('GET', '/lfg/mine', as(POSTER))).body.listings).toEqual([]);
+    expect((await call('GET', '/lfg/mine', as(ROGUE_PLAYER))).body.requests).toEqual([]);
+    expect((await moderate(ADMIN_KEY)).status).toBe(404);
   });
 
   it('lets the front end’s origin send DELETE', async () => {

@@ -181,6 +181,18 @@ export interface ListingsPage {
   listings: ListingView[];
 }
 
+/** `DELETE /admin/lfg/listings/:id`: what was removed, for the moderator's record. */
+export interface ModeratedListing {
+  id: string;
+  type: ListingType;
+  region: ListingRegion;
+  createdAt: string;
+  owner: { battletag: string; character: CharacterCard };
+  message: string;
+  discordUrl: string | null;
+  removedAt: string;
+}
+
 export interface MyListingsResponse {
   listings: ListingView[];
   /** Listings the caller asked to join, with where each request stands. */

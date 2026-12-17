@@ -2088,6 +2088,11 @@ Common to all:
   sees the outcome and cannot ask again. `DELETE …/requests/mine` withdraws a request or
   leaves the group.
 - **Limits.** 5 live listings and 20 open requests per account.
+- **Moderation.** `DELETE /admin/lfg/listings/:id` (`admin-lfg.controller.ts`, `AdminKeyGuard`,
+  `X-Admin-Key`) removes any listing, a hidden poster's included, for hate, violence or
+  spam. It answers what was removed (id, type, poster's BattleTag and card, message, Discord
+  link, `removedAt`) for the moderation record, and logs it. 404 once it has gone. Nothing
+  else is kept: the answer is the only record.
 - **Redis** (`ListingsStore`):
   - `lfg:listing:<id>`: JSON, `PXAT` its end.
   - `lfg:index`: a ZSET by creation; ids of ended listings are dropped when browsing.
@@ -2403,7 +2408,7 @@ Each endpoint has one integration file:
 | `/news/forum-posts`, `/news/forum-post`, `/news/categories` | `test/news.spec.ts` |
 | `/pvp/season-rewards`, `/pve/season-rewards` | `test/season-rewards.spec.ts` |
 | `/twitch/streams` | `test/twitch.spec.ts` |
-| `/lfg/*` | `test/lfg.spec.ts` (logins from `test/support/bnet.ts`) |
+| `/lfg/*`, `/admin/lfg/*` | `test/lfg.spec.ts` (logins from `test/support/bnet.ts`) |
 
 ### 13.4 Live smoke test
 
