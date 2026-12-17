@@ -219,6 +219,20 @@ const character = (id: number, name: string, level: number, extra: Json = {}) =>
   ...extra,
 });
 
+/**
+ * Per character (lowercase): the guild its Blizzard profile names, null for
+ * none, or a status Blizzard answers instead.
+ */
+const GUILDS: Record<string, Json | number | null> = {
+  // A guild on another realm than the character's.
+  alpha: { id: 9, name: 'Example Guild', realm: { slug: 'draenor' } },
+  // Older answers name no realm: the character's own.
+  charlie: { id: 10, name: 'Home Guild' },
+  bravo: null,
+  // No profile (not logged in for a long while). A 5xx would hold the read up with retries.
+  yankee: 404,
+};
+
 /** Per region: the user's characters, or a status Blizzard answers instead. */
 let regions: Record<string, Json | number>;
 let tokenExpiresIn: number;
@@ -257,6 +271,26 @@ function routeBattleNet(): void {
     }
     if (request.path === '/rankwarden/accounts/characters') {
       return { status: 200, body: { accountId: linkIdOf(BNET_ID) } };
+    }
+    // Each character's own profile, read for its guild with the app's token.
+    const character = /^\/blizzard\/\w+\/profile\/wow\/character\/[\w-]+\/(\w+)$/.exec(
+      request.path,
+    );
+    if (character) {
+      const guild = GUILDS[character[1]];
+      if (typeof guild === 'number') return { status: guild };
+      return {
+        status: 200,
+        body: {
+          id: 1,
+          name: character[1],
+          level: 90,
+          race: { id: 2, name: 'Orc' },
+          character_class: { id: 6, name: 'Death Knight' },
+          realm: { id: 1084, name: 'Tarren Mill', slug: 'tarren-mill' },
+          ...(guild ? { guild } : {}),
+        },
+      };
     }
     return undefined;
   });
@@ -497,6 +531,7 @@ describe('GET /me/characters', () => {
           race: 'Orc',
           gender: 'female',
           faction: 'horde',
+          guild: { name: 'Example Guild', realmSlug: 'draenor' },
           accessible: true,
           pvp: expect.any(Object),
           mplus: null,
@@ -526,6 +561,27 @@ describe('GET /me/characters', () => {
         ],
       },
     ]);
+  });
+
+  it('names each character’s guild, and null when it has none or no profile', async () => {
+    const tokens = await logIn();
+    await settle();
+
+    const { body } = await get('/me/characters', tokens.access_token);
+    const guilds = Object.fromEntries(
+      (body.characters as Json[]).map((character) => [character.name, character.guild]),
+    );
+
+    expect(guilds).toEqual({
+      Alpha: { name: 'Example Guild', realmSlug: 'draenor' },
+      Charlie: { name: 'Home Guild', realmSlug: 'tarren-mill' },
+      Bravo: null,
+      Yankee: null,
+    });
+    // Read with the list, at login, not again for the request above.
+    expect(
+      upstream.requestsTo('/blizzard/eu/profile/wow/character/tarren-mill/alpha'),
+    ).toHaveLength(1);
   });
 
   it('adds each character’s current PvP and Mythic+ standing, and marks the unknown ones', async () => {

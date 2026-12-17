@@ -526,6 +526,7 @@ function cardSource(card: CharacterCard): AccountCharacter {
     race: card.race,
     gender: null,
     faction: card.faction,
+    guild: null,
   };
 }
 

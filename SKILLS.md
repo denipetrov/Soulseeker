@@ -309,6 +309,12 @@ replicas at once cost twice the budget and was synced to Rankwarden twice, which
       count as Blizzard answering, not failing, for health.
     - Characters come back highest level first, then by name. `class` is the slug from
       `playable_class.id`; `faction` and `gender` are lowercase.
+    - `guild` (`{ name, realmSlug }`, the guild's own realm, which a guild listing
+      takes) is not in the account profile. Each fresh read also reads every character's
+      own profile with the app token, 6 at a time (`readGuilds`), and keeps the guild
+      with the list. No guild, no profile or a failed read gives null, and the list never
+      fails for it. A list stored before this field existed answers `guild: null` until
+      its next read. The cost is one Blizzard call per character per fresh list.
     - The list is kept for `BNET_CHARACTERS_CACHE_SECONDS` (600).
     - With the token expired, or any region failing, the answer is the last list with
       `stale: true`, or `[]` with `fetchedAt: null` if there was never one.

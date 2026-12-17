@@ -120,7 +120,7 @@ All need a token except health, `/oidc` and the Battle.net login redirects
 | `GET /oidc/.well-known/openid-configuration`, `/oidc/jwks` | Discovery and public keys |
 | `POST /oidc/token/revocation` | Revoke a refresh token (logout) |
 | `GET /session` | Who the token says the caller is; the BattleTag for a Battle.net login |
-| `GET /me/characters` | The logged-in user's WoW characters in us, eu, kr and tw (scope `account`; 403 for anonymous tokens), each with its current PvP and Mythic+ standing from Rankwarden, or `accessible: false` when Rankwarden has neither. Also links them to the account in Rankwarden |
+| `GET /me/characters` | The logged-in user's WoW characters in us, eu, kr and tw (scope `account`; 403 for anonymous tokens), each with its guild (name and realm slug, for guild listings) and its current PvP and Mythic+ standing from Rankwarden, or `accessible: false` when Rankwarden has neither. Also links them to the account in Rankwarden |
 | `GET /health`, `GET /health/ready` | Liveness; readiness (503 if MongoDB or Redis is down) |
 | `GET /search/suggestions?type=pvp&q=biba` | Name suggestions while typing: PvP characters, or Mythic+ characters and guilds (with their `id`) |
 
