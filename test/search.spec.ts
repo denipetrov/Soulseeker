@@ -36,6 +36,7 @@ const pvp = (characterName: string, extra: Record<string, unknown> = {}) => ({
     spec: { id: 63, name: 'Fire' },
     heroTalentTree: { id: 44, name: 'Sunfury' },
     race: { id: 10, name: 'Blood Elf' },
+    gender: 'MALE',
   },
   ...extra,
 });
@@ -157,6 +158,7 @@ describe('GET /search/suggestions', () => {
         heroTalentId: 44,
         raceName: 'Blood Elf',
         raceId: 10,
+        gender: 'male',
         faction: 'horde',
         accountId: 'q7Xk2mP9vR4sT1wY8zB3cD',
       },

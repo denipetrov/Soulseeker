@@ -120,6 +120,7 @@ describe('BattleNetAccounts', () => {
         race: 'human',
         gender: 'female' as const,
         faction: 'alliance' as const,
+        guild: { name: 'Example Guild', realmSlug: 'draenor' },
       },
     ],
     fetchedAt: '2026-12-16T00:00:00.000Z',

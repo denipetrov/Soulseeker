@@ -89,5 +89,6 @@ import { MplusSeasonResolver } from './shared/mplus-season.resolver.js';
     PveFavoritesService,
     BossIconsJob,
   ],
+  exports: [MplusSeasonsService],
 })
 export class PveModule {}

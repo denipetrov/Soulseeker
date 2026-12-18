@@ -18,6 +18,18 @@ export interface AccountCharacter {
   race: string | null;
   gender: 'male' | 'female' | null;
   faction: 'alliance' | 'horde' | null;
+  /**
+   * The character's guild, from its Blizzard profile, read with the list:
+   * what a guild listing needs. Null when it is in none, or Blizzard did not
+   * say (no profile, or the read failed).
+   */
+  guild: AccountGuild | null;
+}
+
+export interface AccountGuild {
+  name: string;
+  /** The guild's own realm, which can differ from the character's. */
+  realmSlug: string;
 }
 
 export interface StoredCharacters {

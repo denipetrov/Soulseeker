@@ -105,6 +105,7 @@ of melee and ranged (§7, The spec table).
 | `NewsModule` | `/news/*`; `ForumApi` (Blizzard's forums, one post at a time), `NewsService` |
 | `TwitchModule` | `/twitch/streams`; `TwitchApi` (Helix, app token in Redis), `TwitchStreamsService` |
 | `HealthModule` | `/health`, `/health/ready` |
+| `LfgModule` | `/lfg/*`; `ListingsStore` (Redis), `ListingsService`, `CharacterCards` |
 
 `configureApp()` (`src/configure-app.ts`) is shared by `main.ts` and the test harness.
 It sets up the middleware in this order: trust proxy, request logging, response
@@ -308,6 +309,12 @@ replicas at once cost twice the budget and was synced to Rankwarden twice, which
       count as Blizzard answering, not failing, for health.
     - Characters come back highest level first, then by name. `class` is the slug from
       `playable_class.id`; `faction` and `gender` are lowercase.
+    - `guild` (`{ name, realmSlug }`, the guild's own realm, which a guild listing
+      takes) is not in the account profile. Each fresh read also reads every character's
+      own profile with the app token, 6 at a time (`readGuilds`), and keeps the guild
+      with the list. No guild, no profile or a failed read gives null, and the list never
+      fails for it. A list stored before this field existed answers `guild: null` until
+      its next read. The cost is one Blizzard call per character per fresh list.
     - The list is kept for `BNET_CHARACTERS_CACHE_SECONDS` (600).
     - With the token expired, or any region failing, the answer is the last list with
       `stale: true`, or `[]` with `fetchedAt: null` if there was never one.
@@ -2041,6 +2048,91 @@ the 10 live World of Warcraft streams with the most viewers right now.
 - **Tests:** `test/twitch.spec.ts` (a fake Twitch at `/twitch/…`: token, streams, users,
   401 refresh, fill, featured), `src/twitch/twitch.languages.spec.ts`.
 
+### Looking for group
+
+`src/lfg/` lets logged-in players post listings and ask to join others'. Four types:
+
+- **`pvp`**: `bracket` 2v2, 3v3 or rbg (Shuffle and Blitz queue alone), `minRating`.
+  Capacity besides the poster: 1, 2, 9.
+- **`mplus`**: `dungeons` (each `{ dungeon, keyLevel? }`; empty for any), checked with
+  `MplusSeasonsService.dungeon` against the live season of the character's region;
+  `minKeyLevel`. Capacity 4.
+- **`raid`**: `raid` (checked with `PveCatalogue.raid`), `difficulty`, `groupSize` with the
+  poster (2–30, at most 20 on mythic). Capacity `groupSize − 1`.
+- **`guild`**: `guildName`, `guildRealmSlug`, `days`, `hours` (`HH:MM`, an end before the
+  start runs past midnight) in an IANA `timeZone` (checked with `Intl`), `endsAt`. The
+  poster's Blizzard profile must name that guild and realm (the profile schema keeps the
+  guild's realm slug, which can differ from the character's on connected realms).
+  Capacity 50.
+
+Common to all:
+
+- **Fields.** `character` (the poster's own), `language`, `faction`, `roles` and `specs`
+  (empty means any; pairs checked with the spec table), `message` (≤ 500), `discordUrl`.
+  The BattleTag comes from the login, never the body. `roles` and `specs` are separate
+  wishes, as for the two others of a 3v3: `roles: [healer]`, `specs: [mage/fire]` is "a
+  healer, and a fire mage", not "a healing fire mage".
+- **Windows.** `slots` (pvp, mplus, raid): 1–20 windows, each ≤ 24 h, ending in the future
+  and within 30 days. The listing ends with the last one.
+- **Plain text.** `plainTextSchema` (`plain-text.ts`) cleans `message` and the join `note`
+  (≤ 200): NFC; invisible, control and bidi characters removed; blank lines capped. It
+  refuses anything that reads as an HTML tag and `javascript:`/`vbscript:`/`data:`
+  schemes. The front end must still render both as text. `discordUrl` takes only
+  `discord.gg` / `discord.com/invite` / `discordapp.com/invite` invites, answered as
+  `https://discord.gg/<code>`.
+- **Own characters.** Poster and applicant characters must be on the account's list
+  (`AccountCharactersService.account`), and not hidden. A logged-out account gets 403.
+- **Character cards** (`CharacterCards`), not full pages, by the user's choice. Read straight from
+  Blizzard (profile: spec, role, item level, guild; PvP bracket rating) and Raider.io
+  (current score with its colour; raid progress on the listing's raid, or on the current
+  raid for guild posts). Read on create, on request, and again on approval. A failing
+  source leaves its fields null and never fails the call. `gender` is the profile's (it
+  follows the barber), else the account list's; `viewOf` answers null for cards stored
+  before it was kept (`withGender`).
+- **Visibility** (`viewOf`). The poster's BattleTag is public. Applicants' BattleTags and
+  notes go to the poster only. Approved players' BattleTags go to the poster and to one
+  another. `pending` is the poster's; others get `pendingCount`. Battle.net ids never
+  leave the store.
+- **Requests.** One per account and listing, in the listing's region and faction. Refused
+  when the listing is full or has 50 waiting. Rejected requests are kept, so the player
+  sees the outcome and cannot ask again. `DELETE …/requests/mine` withdraws a request or
+  leaves the group.
+- **Editing.** `PUT /lfg/listings/:id` (`ListingsService.edit`), poster only, takes the whole
+  listing as posted. What the cards on it were read for stays and answers 422 when changed:
+  type, poster, PvP bracket, raid, guild name and realm; a Mythic+ listing keeps its season
+  (`mplusDetailsIn`). A raid's `groupSize` below the approved players + 1 is 409. Requests
+  are kept as they are. New `slots` or `endsAt` move the end: the compare-and-set sets the
+  new `PXAT`, then `rescore` moves the owner's and every requester's ZSET score (`ZADD XX`,
+  so a player who withdrew is not added back).
+- **Limits.** 5 live listings and 20 open requests per account.
+- **Moderation.** `DELETE /admin/lfg/listings/:id` (`admin-lfg.controller.ts`, `AdminKeyGuard`,
+  `X-Admin-Key`) removes any listing, a hidden poster's included, for hate, violence or
+  spam. It answers what was removed (id, type, poster's BattleTag and card, message, Discord
+  link, `removedAt`) for the moderation record, and logs it. 404 once it has gone. Nothing
+  else is kept: the answer is the only record.
+- **Redis** (`ListingsStore`):
+  - `lfg:listing:<id>`: JSON, `PXAT` its end.
+  - `lfg:index`: a ZSET by creation; ids of ended listings are dropped when browsing.
+  - `lfg:owner:<bnetId>` and `lfg:requests:<bnetId>`: ZSETs scored by the listing's end,
+    trimmed by score.
+  - Every change is compare-and-set (a Lua script, `SET … KEEPTTL`, or `PXAT` when the
+    end moved; 5 tries, then 409).
+- **Browsing.** `GET /lfg/listings` reads the newest 1000 listings, filters them in memory
+  and pages the result. `role`, `class` and `spec` go through `wantsPlayer` (`wanted.ts`):
+  a listing matches when it names nothing, or some spec of the asked class (or the asked
+  spec) is one of the classes or specs it names, or has one of the roles it names (each
+  spec's role from the spec table), in the asked `role` if any. A healer listing is no
+  match for `class=deathknight`; a rogues-only listing is no match for `role=tank`.
+  `bracket`, `dungeon`, `raid` and `difficulty` keep to their type;
+  a listing for any dungeon matches every `dungeon`. Hidden posters are left out, and
+  their listings answer 404.
+- **Live check, 2026-12-17:** cards for a top eu M+ player took 0.2–3 s (Raider.io was
+  the slowest): score 4449.6 `#ff8000`, `7/8 M`, and a guild on another realm than the
+  character's. The store's create, CAS, TTL, browse and delete were all checked against
+  the real Redis.
+- **Tests:** `test/lfg.spec.ts` (three Battle.net accounts, fake Blizzard and Raider.io),
+  `src/lfg/plain-text.spec.ts`, `src/lfg/dto/listing-body.dto.spec.ts`, `src/lfg/wanted.spec.ts`.
+
 ### Hidden players and guilds
 
 Rankwarden can hide a player or a guild (`POST /hidden` there, commit 45f842f, 2026-11-25).
@@ -2339,6 +2431,7 @@ Each endpoint has one integration file:
 | `/news/forum-posts`, `/news/forum-post`, `/news/categories` | `test/news.spec.ts` |
 | `/pvp/season-rewards`, `/pve/season-rewards` | `test/season-rewards.spec.ts` |
 | `/twitch/streams` | `test/twitch.spec.ts` |
+| `/lfg/*`, `/admin/lfg/*` | `test/lfg.spec.ts` (logins from `test/support/bnet.ts`) |
 
 ### 13.4 Live smoke test
 
@@ -2586,7 +2679,9 @@ Read [deploy/README.md](deploy/README.md) for the full procedure. What an agent 
     - HTTPRoute for `api.rankwarden.gg`, with `/health/ready` redirected to `/health`.
     - NetworkPolicy admitting the gateway namespace only.
   - `redis`:
-    - A one-node StatefulSet with AOF on a 1 GiB volume, `volatile-lru` at 256 MB.
+    - A one-node StatefulSet with AOF on a 1 GiB volume, `volatile-lru` at 512 MB
+      (memory limit 768 Mi), raised from 256 MB for LFG listings. Those carry a TTL too,
+      so a Redis at its ceiling may evict one early: watch `evicted_keys`.
     - Password from `redis-auth`.
     - A NetworkPolicy for labelled clients only.
 - **Checking a deploy.** Run `kubectl -n soulseeker get pods,hpa,pdb`, then a port-forward

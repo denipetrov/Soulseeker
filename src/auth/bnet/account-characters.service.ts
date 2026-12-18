@@ -16,6 +16,7 @@ import { RankwardenSyncClient } from '../../rankwarden/rankwarden-sync.client.js
 import {
   BattleNetAccounts,
   type AccountCharacter,
+  type AccountGuild,
   type BattleNetAccount,
   type StoredCharacters,
 } from './bnet-accounts.store.js';
@@ -40,6 +41,9 @@ export interface MyCharactersResponse {
 
 /** A token this close to expiry is treated as expired: it may lapse mid-read. */
 const TOKEN_EXPIRY_MARGIN_MS = 30_000;
+
+/** Character profiles read at once for the guilds: an account can have dozens of characters. */
+const GUILD_READS_AT_ONCE = 6;
 
 const lower = <T extends string>(value: string | null | undefined, allowed: readonly T[]) => {
   const folded = value?.toLowerCase();
@@ -69,6 +73,8 @@ export function accountCharactersOf(
           race: character.playable_race?.name ?? null,
           gender: lower(character.gender?.type, ['male', 'female'] as const),
           faction: lower(character.faction?.type, ['alliance', 'horde'] as const),
+          // Not in the account profile: `AccountCharactersService` reads it per character.
+          guild: null,
         },
       ];
     }),
@@ -118,6 +124,20 @@ export class AccountCharactersService {
     return { characters: await this.standings.of(characters), fetchedAt, stale };
   }
 
+  /**
+   * The account's BattleTag and characters, as `characters` reads them
+   * (standings aside): what routes acting as one of the characters check.
+   * Null when the account is gone (logged out).
+   */
+  async account(
+    battleNetId: number,
+  ): Promise<{ battletag: string; characters: AccountCharacter[] } | null> {
+    const account = await this.accounts.find(battleNetId);
+    if (!account) return null;
+
+    return { battletag: account.battletag, characters: (await this.list(battleNetId)).characters };
+  }
+
   private async list(
     battleNetId: number,
   ): Promise<{ characters: AccountCharacter[]; fetchedAt: string | null; stale: boolean }> {
@@ -127,14 +147,22 @@ export class AccountCharactersService {
 
     const stored = account.characters;
     if (stored && Date.now() - Date.parse(stored.fetchedAt) < this.cacheMs) {
-      return { ...stored, stale: false };
+      return {
+        characters: withGuildField(stored.characters),
+        fetchedAt: stored.fetchedAt,
+        stale: false,
+      };
     }
 
     const fresh = await this.refresh(account);
 
     return fresh
       ? { ...fresh, stale: false }
-      : { characters: stored?.characters ?? [], fetchedAt: stored?.fetchedAt ?? null, stale: true };
+      : {
+          characters: withGuildField(stored?.characters ?? []),
+          fetchedAt: stored?.fetchedAt ?? null,
+          stale: true,
+        };
   }
 
   /**
@@ -168,6 +196,7 @@ export class AccountCharactersService {
       }
       characters.push(...accountCharactersOf(region, answer.value?.wow_accounts ?? []));
     }
+    await this.readGuilds(characters);
 
     const result: StoredCharacters = { characters: characters.sort(byLevelThenName), fetchedAt };
     await this.accounts.setCharacters(account.battleNetId, result);
@@ -181,6 +210,40 @@ export class AccountCharactersService {
     );
 
     return result;
+  }
+
+  /**
+   * Fills in each character's guild from its Blizzard profile, read with the
+   * app's own token, a few at a time. A failed read leaves the guild null:
+   * the list never fails for it.
+   */
+  private async readGuilds(characters: AccountCharacter[]): Promise<void> {
+    let next = 0;
+    const worker = async () => {
+      while (next < characters.length) {
+        const character = characters[next++];
+        character.guild = await this.guildOf(character);
+      }
+    };
+    await Promise.all(Array.from({ length: GUILD_READS_AT_ONCE }, worker));
+  }
+
+  private async guildOf(character: AccountCharacter): Promise<AccountGuild | null> {
+    try {
+      const profile = await this.profile.getProfile(
+        character.region,
+        character.realm,
+        character.name,
+      );
+      const guild = profile?.guild;
+      return guild ? { name: guild.name, realmSlug: guild.realm?.slug ?? character.realm } : null;
+    } catch (error) {
+      this.logger.warn(
+        `Guild of ${character.region}/${character.realm}/${character.name} not read: ` +
+          describeError(error),
+      );
+      return null;
+    }
   }
 
   /** In the background: a failed link is retried with the next fresh list. */
@@ -209,4 +272,9 @@ export class AccountCharactersService {
       );
     }
   }
+}
+
+/** A list stored before guilds were read has none: null until the next read. */
+function withGuildField(characters: readonly AccountCharacter[]): AccountCharacter[] {
+  return characters.map((character) => ({ ...character, guild: character.guild ?? null }));
 }

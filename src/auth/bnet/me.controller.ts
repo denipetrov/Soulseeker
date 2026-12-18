@@ -31,6 +31,7 @@ const EXAMPLE: MyCharactersResponse = {
       race: 'Orc',
       gender: 'female',
       faction: 'horde',
+      guild: { name: 'Example Guild', realmSlug: 'tarren-mill' },
       accessible: true,
       pvp: {
         seasonId: 42,
@@ -88,6 +89,7 @@ const EXAMPLE: MyCharactersResponse = {
       race: 'Human',
       gender: 'male',
       faction: 'alliance',
+      guild: null,
       accessible: false,
       pvp: null,
       mplus: null,
@@ -119,7 +121,9 @@ export class MeController {
       'region at once; a region without a WoW account is simply absent. Highest level ' +
       'first, then by name. `class` is the class slug used on every other route; `realm` ' +
       'the realm slug the character pages take; `faction` and `gender` lowercase; `race` ' +
-      'in English. Cached for 10 minutes per account. Blizzard’s token lasts 24 hours ' +
+      'in English. `guild` (name and the guild’s own realm slug, what a guild listing ' +
+      'takes) is read from each character’s Blizzard profile with the list; null when it ' +
+      'is in none or Blizzard did not say. Cached for 10 minutes per account. Blizzard’s token lasts 24 hours ' +
       'from the login: after that, and when Blizzard fails, the last list comes back with ' +
       '`stale: true` (empty if none was ever read), and logging in again refreshes it. ' +
       'Each character is crossed with Rankwarden on every request: `pvp` is its current ' +

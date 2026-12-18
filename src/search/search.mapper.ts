@@ -15,6 +15,7 @@ export const PVP_CHARACTER_PROJECTION = {
   'profile.spec': 1,
   'profile.heroTalentTree': 1,
   'profile.race': 1,
+  'profile.gender': 1,
   accountId: 1,
 } as const;
 
@@ -49,6 +50,12 @@ function faction(value: string | null | undefined): string | null {
   return value ? value.toLowerCase() : null;
 }
 
+/** Blizzard's `MALE` / `FEMALE`, lowercase as on every other answer. */
+function gender(value: string | null | undefined): 'male' | 'female' | null {
+  const folded = value?.toLowerCase();
+  return folded === 'male' || folded === 'female' ? folded : null;
+}
+
 export function pvpCharacterSuggestion(
   doc: Pick<
     CharacterDocument,
@@ -70,6 +77,7 @@ export function pvpCharacterSuggestion(
     heroTalentId: profile?.heroTalentTree?.id ?? null,
     raceName: profile?.race?.name ?? null,
     raceId: profile?.race?.id ?? null,
+    gender: gender(profile?.gender),
     faction: faction(doc.faction),
     accountId: doc.accountId ?? null,
   };
@@ -94,6 +102,8 @@ export function mplusCharacterSuggestion(
     heroTalentId: null,
     raceName: doc.profile?.raceName ?? null,
     raceId: doc.profile?.raceId ?? null,
+    // Rankwarden keeps no gender on Mythic+ characters.
+    gender: null,
     faction: faction(doc.faction),
     accountId: doc.accountId ?? null,
   };

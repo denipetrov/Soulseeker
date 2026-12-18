@@ -120,7 +120,7 @@ All need a token except health, `/oidc` and the Battle.net login redirects
 | `GET /oidc/.well-known/openid-configuration`, `/oidc/jwks` | Discovery and public keys |
 | `POST /oidc/token/revocation` | Revoke a refresh token (logout) |
 | `GET /session` | Who the token says the caller is; the BattleTag for a Battle.net login |
-| `GET /me/characters` | The logged-in user's WoW characters in us, eu, kr and tw (scope `account`; 403 for anonymous tokens), each with its current PvP and Mythic+ standing from Rankwarden, or `accessible: false` when Rankwarden has neither. Also links them to the account in Rankwarden |
+| `GET /me/characters` | The logged-in user's WoW characters in us, eu, kr and tw (scope `account`; 403 for anonymous tokens), each with its guild (name and realm slug, for guild listings) and its current PvP and Mythic+ standing from Rankwarden, or `accessible: false` when Rankwarden has neither. Also links them to the account in Rankwarden |
 | `GET /health`, `GET /health/ready` | Liveness; readiness (503 if MongoDB or Redis is down) |
 | `GET /search/suggestions?type=pvp&q=biba` | Name suggestions while typing: PvP characters, or Mythic+ characters and guilds (with their `id`) |
 
@@ -186,6 +186,20 @@ Races Blizzard adds are read by the same daily job.
 | Route | Purpose |
 | --- | --- |
 | `GET /twitch/streams?locale=de_DE&featured=login1,login2` | The 10 live World of Warcraft streams with the most viewers in the site's language, English filling the rest; live featured streamers first |
+
+**Looking for group** (`/lfg/*`; reading takes any token, the rest a Battle.net login)
+
+| Route | Purpose |
+| --- | --- |
+| `GET /lfg/listings?type=&region=&role=&class=&spec=&bracket=&dungeon=&raid=&difficulty=&page=` | Listings, newest first, paged; every filter optional |
+| `GET /lfg/listings/:id` | One listing |
+| `POST /lfg/listings` | Post a PvP (2v2, 3v3, rbg), Mythic+, raid or guild listing as one of the caller's characters |
+| `PUT /lfg/listings/:id` | Edit the caller's listing: the whole listing as posted; type, poster, bracket, raid and guild stay |
+| `DELETE /lfg/listings/:id` | Remove the caller's listing |
+| `POST /lfg/listings/:id/requests`, `DELETE /lfg/listings/:id/requests/mine` | Ask to join as one of the caller's characters; withdraw or leave |
+| `POST /lfg/listings/:id/requests/:requestId/approve` \| `reject` | The poster decides a request (reject also removes an approved player) |
+| `GET /lfg/mine` | The caller's listings, and the listings they asked to join |
+| `DELETE /admin/lfg/listings/:id` | Moderation: remove any listing (hate, violence, spam), answering what it was. Needs `X-Admin-Key: <ADMIN_API_KEY>`, not a visitor token |
 
 **Hidden players and guilds**
 
@@ -267,6 +281,7 @@ src/
   news/                       /news/*: Blue Tracker posts (forum_posts) and the forum client
   twitch/                     /twitch/streams: the live streams widget, Twitch Helix client
   hidden/                     POST /admin/hidden, and the hidden list every reader checks
+  lfg/                        /lfg/*: looking for group listings in Redis; /admin/lfg moderation
   health/  docs/              health endpoints; Swagger
 test/                         integration suite and its harness (test/support/)
 deploy/                       Helm charts (soulseeker, redis), scripts

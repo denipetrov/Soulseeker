@@ -18,6 +18,7 @@ describe('search mapper', () => {
           spec: { id: 252, name: 'Unholy' },
           heroTalentTree: { id: 31, name: "San'layn" },
           race: { id: 1, name: 'Human' },
+          gender: 'FEMALE',
         } as CharacterDocument['profile'],
       }),
     ).toEqual({
@@ -33,6 +34,7 @@ describe('search mapper', () => {
       heroTalentId: 31,
       raceName: 'Human',
       raceId: 1,
+      gender: 'female',
       faction: 'alliance',
       accountId: 'q7Xk2mP9vR4sT1wY8zB3cD',
     });
@@ -46,10 +48,16 @@ describe('search mapper', () => {
         realmSlug: 'kazzak',
         faction: null,
       }),
-    ).toMatchObject({ className: null, specName: null, heroTalents: null, realmName: null });
+    ).toMatchObject({
+      className: null,
+      specName: null,
+      heroTalents: null,
+      realmName: null,
+      gender: null,
+    });
   });
 
-  it('never has hero talents for a Mythic+ character', () => {
+  it('never has hero talents or gender for a Mythic+ character', () => {
     expect(
       mplusCharacterSuggestion({
         characterName: 'Bondd',
@@ -68,6 +76,11 @@ describe('search mapper', () => {
           role: 'dps',
         },
       }),
-    ).toMatchObject({ className: 'Shaman', specName: 'Elemental', heroTalents: null });
+    ).toMatchObject({
+      className: 'Shaman',
+      specName: 'Elemental',
+      heroTalents: null,
+      gender: null,
+    });
   });
 });

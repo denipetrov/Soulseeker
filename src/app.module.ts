@@ -8,6 +8,7 @@ import { AppConfigModule } from './config/config.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
 import { HiddenModule } from './hidden/hidden.module.js';
+import { LfgModule } from './lfg/lfg.module.js';
 import { LocalizationModule } from './localization/localization.module.js';
 import { NewsModule } from './news/news.module.js';
 import { PveModule } from './pve/pve.module.js';
@@ -35,6 +36,7 @@ import { TwitchModule } from './twitch/twitch.module.js';
     TwitchModule,
     HealthModule,
     SpecsModule,
+    LfgModule,
   ],
 })
 export class AppModule {}

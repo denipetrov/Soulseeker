@@ -25,6 +25,8 @@ export interface CharacterSuggestion {
   raceName: string | null;
   /** Blizzard's race id. */
   raceId: number | null;
+  /** Lowercase. Always null for Mythic+ characters: Rankwarden keeps none for them. */
+  gender: 'male' | 'female' | null;
   /** Lowercase: `alliance` or `horde`. */
   faction: string | null;
   /**
