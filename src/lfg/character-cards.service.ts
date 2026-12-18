@@ -90,6 +90,7 @@ export class CharacterCards {
         level: profile?.level ?? character.level,
         faction: character.faction,
         race: character.race,
+        gender: genderOf(profile?.gender?.type) ?? character.gender,
         itemLevel: profile?.equipped_item_level ?? null,
         guild: profile?.guild
           ? { name: profile.guild.name, realmSlug: profile.guild.realm?.slug ?? null }
@@ -101,6 +102,11 @@ export class CharacterCards {
       },
     };
   }
+}
+
+function genderOf(type: string | undefined): CharacterCard['gender'] {
+  const folded = type?.toLowerCase();
+  return folded === 'male' || folded === 'female' ? folded : null;
 }
 
 function raiderIoFields(context: Exclude<CardContext, { type: 'pvp' }>): string[] {

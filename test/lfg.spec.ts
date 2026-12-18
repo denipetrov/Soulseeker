@@ -46,7 +46,8 @@ const ADMIN_KEY = 'test-admin-key-of-at-least-32-characters';
 
 /** Blizzard's profile of each character: spec id, item level, guild. */
 const PROFILES: Record<string, Json> = {
-  healz: { specId: 256, itemLevel: 712, guild: 'Example Guild' },
+  // A gender on the profile wins over the account list's (FEMALE): it follows the barber.
+  healz: { specId: 256, itemLevel: 712, guild: 'Example Guild', gender: 'MALE' },
   stabby: { specId: 261, itemLevel: 705, guild: null },
   blinky: { specId: 63, itemLevel: 690, guild: null },
 };
@@ -90,6 +91,7 @@ function routeCharacters(): void {
           active_spec: { id: profile.specId, name: 'Spec' },
           realm: { id: 1084, name: 'Tarren Mill', slug: realm },
           equipped_item_level: profile.itemLevel,
+          ...(profile.gender ? { gender: { type: profile.gender, name: 'Gender' } } : {}),
           ...(profile.guild
             ? { guild: { id: 9, name: profile.guild, realm: { slug: 'tarren-mill' } } }
             : {}),
@@ -253,6 +255,8 @@ describe('posting', () => {
           class: 'priest',
           spec: 'discipline',
           role: 'healer',
+          race: 'Undead',
+          gender: 'male',
           itemLevel: 712,
           guild: { name: 'Example Guild', realmSlug: 'tarren-mill' },
           pvpRating: 2210,
@@ -269,6 +273,18 @@ describe('posting', () => {
     expect(
       upstream.requestsTo('/blizzard/eu/profile/wow/character/tarren-mill/healz/pvp-bracket/2v2'),
     ).toHaveLength(1);
+  });
+
+  it('answers gender null on a card stored before gender was kept', async () => {
+    const listing = await post(pvpListing());
+    const redis = app.app.get((await import('../src/redis/redis.service.js')).RedisService).client;
+    const key = `${app.redisPrefix}lfg:listing:${listing.id}`;
+    const stored = JSON.parse((await redis.get(key))!) as Json;
+    delete stored.owner.character.gender;
+    await redis.set(key, JSON.stringify(stored), { expiration: 'KEEPTTL' });
+
+    const { body } = await call('GET', `/lfg/listings/${listing.id}`, anonymous);
+    expect(body.owner.character).toHaveProperty('gender', null);
   });
 
   it('expires the listing in Redis with its last window', async () => {
@@ -468,7 +484,14 @@ describe('joining', () => {
     expect(ownerView.pending[0]).toMatchObject({
       battletag: 'Stabby#2222',
       note: 'gl hf',
-      character: { characterName: 'Stabby', class: 'rogue', spec: 'subtlety', pvpRating: 2210 },
+      // No gender on Stabby's profile: the account list's.
+      character: {
+        characterName: 'Stabby',
+        class: 'rogue',
+        spec: 'subtlety',
+        gender: 'female',
+        pvpRating: 2210,
+      },
     });
 
     const strangerView = (await call('GET', path, as(MAGE_PLAYER))).body;

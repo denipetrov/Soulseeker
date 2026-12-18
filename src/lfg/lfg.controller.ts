@@ -63,6 +63,7 @@ const CARD = {
   level: 90,
   faction: 'horde',
   race: 'Undead',
+  gender: 'female',
   itemLevel: 712,
   guild: { name: 'Example Guild', realmSlug: 'tarren-mill' },
   pvpRating: 2210,

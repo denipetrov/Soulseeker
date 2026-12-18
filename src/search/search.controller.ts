@@ -33,6 +33,7 @@ const EXAMPLE: SuggestionsResponse = {
       heroTalentId: null,
       raceName: 'Dwarf',
       raceId: 3,
+      gender: 'male',
       faction: 'alliance',
       accountId: null,
     },

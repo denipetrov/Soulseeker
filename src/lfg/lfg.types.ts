@@ -26,6 +26,8 @@ export interface CharacterCard {
   level: number;
   faction: ListingFaction | null;
   race: string | null;
+  /** From Blizzard's profile, else the account's list; null on cards stored before it was kept. */
+  gender: 'male' | 'female' | null;
   /** Equipped item level. */
   itemLevel: number | null;
   guild: { name: string; realmSlug: string | null } | null;

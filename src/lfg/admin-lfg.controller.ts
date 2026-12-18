@@ -34,6 +34,7 @@ const EXAMPLE: ModeratedListing = {
       level: 90,
       faction: 'horde',
       race: 'Undead',
+      gender: 'female',
       itemLevel: 712,
       guild: null,
       pvpRating: 2210,

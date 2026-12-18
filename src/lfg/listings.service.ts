@@ -348,7 +348,7 @@ export class ListingsService {
       type: listing.type,
       region: listing.region,
       createdAt: listing.createdAt,
-      owner: { battletag: listing.owner.battletag, character: listing.owner.character },
+      owner: { battletag: listing.owner.battletag, character: withGender(listing.owner.character) },
       message: listing.message,
       discordUrl: listing.discordUrl,
       removedAt: new Date().toISOString(),
@@ -632,6 +632,11 @@ function canAsk(listing: StoredListing, battleNetId: number, character: AccountC
   }
 }
 
+/** A card stored before `gender` was kept has none: null, so the field is always there. */
+function withGender(card: CharacterCard): CharacterCard {
+  return card.gender === undefined ? { ...card, gender: null } : card;
+}
+
 /** What a stored card needs to be read again. */
 function cardSource(card: CharacterCard): AccountCharacter {
   return {
@@ -643,7 +648,7 @@ function cardSource(card: CharacterCard): AccountCharacter {
     level: card.level,
     class: card.class,
     race: card.race,
-    gender: null,
+    gender: card.gender ?? null,
     faction: card.faction,
     guild: null,
   };
@@ -689,7 +694,7 @@ export function viewOf(listing: StoredListing, viewer: number | null): ListingVi
   const seesApprovedTags = isOwner || own?.status === 'approved';
   const requestView = (request: StoredRequest, showTag: boolean): RequestView => ({
     id: request.id,
-    character: request.character,
+    character: withGender(request.character),
     battletag: showTag || request.battleNetId === viewer ? request.battletag : null,
     note: isOwner || request.battleNetId === viewer ? request.note : null,
     requestedAt: request.requestedAt,
@@ -703,7 +708,7 @@ export function viewOf(listing: StoredListing, viewer: number | null): ListingVi
     createdAt: listing.createdAt,
     updatedAt: listing.updatedAt,
     expiresAt: listing.expiresAt,
-    owner: { battletag: listing.owner.battletag, character: listing.owner.character },
+    owner: { battletag: listing.owner.battletag, character: withGender(listing.owner.character) },
     language: listing.language,
     faction: listing.faction,
     roles: listing.roles,

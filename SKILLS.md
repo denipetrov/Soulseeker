@@ -2086,7 +2086,9 @@ Common to all:
   Blizzard (profile: spec, role, item level, guild; PvP bracket rating) and Raider.io
   (current score with its colour; raid progress on the listing's raid, or on the current
   raid for guild posts). Read on create, on request, and again on approval. A failing
-  source leaves its fields null and never fails the call.
+  source leaves its fields null and never fails the call. `gender` is the profile's (it
+  follows the barber), else the account list's; `viewOf` answers null for cards stored
+  before it was kept (`withGender`).
 - **Visibility** (`viewOf`). The poster's BattleTag is public. Applicants' BattleTags and
   notes go to the poster only. Approved players' BattleTags go to the poster and to one
   another. `pending` is the poster's; others get `pendingCount`. Battle.net ids never
