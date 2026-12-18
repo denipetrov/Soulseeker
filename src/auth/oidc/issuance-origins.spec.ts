@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Env } from '../../config/env.schema.js';
 import { docsEnabled } from '../../docs/swagger.js';
-import { issuanceOrigins } from './issuance-origins.js';
+import { basicClientId, issuanceOrigins } from './issuance-origins.js';
 
 const config = (env: Partial<Env>) =>
   ({
@@ -34,5 +34,23 @@ describe('docs and the origins that may obtain tokens', () => {
       'https://rankwarden.gg',
       'http://localhost:3001',
     ]);
+  });
+});
+
+describe('the client an HTTP Basic header names', () => {
+  const basic = (raw: string) => `Basic ${Buffer.from(raw).toString('base64')}`;
+
+  it('reads the form-encoded client id, never minding the secret', () => {
+    expect(basicClientId(basic('farseer-renderer:secret'))).toBe('farseer-renderer');
+    expect(basicClientId(basic('farseer%2Drenderer:a:b'))).toBe('farseer-renderer');
+    expect(basicClientId(`basic  ${Buffer.from('a+b:x').toString('base64')}`)).toBe('a b');
+  });
+
+  it('answers null for anything else', () => {
+    expect(basicClientId('')).toBeNull();
+    expect(basicClientId('Bearer abc')).toBeNull();
+    expect(basicClientId(basic('no-colon'))).toBeNull();
+    expect(basicClientId(basic(':secret-only'))).toBeNull();
+    expect(basicClientId(basic('%E0%A4%A:x'))).toBeNull();
   });
 });

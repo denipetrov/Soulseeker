@@ -61,6 +61,37 @@ describe('validateEnv', () => {
     );
   });
 
+  it('takes the renderer client with its secret only, never named as the browser client', () => {
+    const secret = 'r'.repeat(32);
+    expect(
+      validateEnv({
+        ...REQUIRED,
+        RENDERER_CLIENT_ID: 'farseer-renderer',
+        RENDERER_CLIENT_SECRET: secret,
+      }),
+    ).toMatchObject({
+      RENDERER_CLIENT_ID: 'farseer-renderer',
+      RATE_LIMIT_RENDERER_PER_MINUTE: 3000,
+    });
+
+    expect(() => validateEnv({ ...REQUIRED, RENDERER_CLIENT_ID: 'farseer-renderer' })).toThrow(
+      /RENDERER_CLIENT_SECRET: RENDERER_CLIENT_ID and RENDERER_CLIENT_SECRET go together/,
+    );
+    expect(() => validateEnv({ ...REQUIRED, RENDERER_CLIENT_SECRET: secret })).toThrow(
+      /RENDERER_CLIENT_ID: RENDERER_CLIENT_ID and RENDERER_CLIENT_SECRET go together/,
+    );
+    expect(() =>
+      validateEnv({ ...REQUIRED, RENDERER_CLIENT_ID: 'x', RENDERER_CLIENT_SECRET: 'short' }),
+    ).toThrow(/RENDERER_CLIENT_SECRET: must be at least 32 characters/);
+    expect(() =>
+      validateEnv({
+        ...REQUIRED,
+        RENDERER_CLIENT_ID: 'soulseeker-web',
+        RENDERER_CLIENT_SECRET: secret,
+      }),
+    ).toThrow(/RENDERER_CLIENT_ID: must differ from OIDC_CLIENT_ID/);
+  });
+
   it('refuses a front-end redirect URI that is not a URL', () => {
     expect(() =>
       validateEnv({ ...REQUIRED, OIDC_REDIRECT_URIS: 'http://localhost:5173/auth/callback,nope' }),

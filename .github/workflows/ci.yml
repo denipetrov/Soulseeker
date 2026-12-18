@@ -105,6 +105,7 @@ jobs:
           OIDC_JWKS: '{"keys":[{"kty":"EC","kid":"placeholder","d":"placeholder"}]}'
           OIDC_COOKIE_KEYS: placeholder
           ACCOUNT_LINK_SECRET: placeholder-placeholder-placeholder
+          RENDERER_CLIENT_SECRET: placeholder-placeholder-placeholder
 
   charts:
     name: Helm charts

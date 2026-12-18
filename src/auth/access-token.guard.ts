@@ -19,7 +19,7 @@ import { REQUIRED_SCOPES } from './require-scopes.decorator.js';
 
 /** What a verified access token says, attached to the request as `req.auth`. */
 export interface AuthContext {
-  /** `anon:<uuid>`, or `bnet:<id>` for a Battle.net login. */
+  /** `anon:<uuid>`, `bnet:<id>` for a Battle.net login, or `client:<id>` for the server renderer. */
   subject: string;
   scopes: Set<string>;
   tokenId: string | undefined;

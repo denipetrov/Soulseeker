@@ -6,8 +6,9 @@ metadata:
   labels:
     {{- include "soulseeker.labels" . | nindent 4 }}
 spec:
-  # Only the gateway may connect: the public API is reached through it, with
-  # its TLS and its X-Forwarded-For, never around it. Outbound traffic is not
+  # Only the namespaces listed may connect: the gateway, through which the
+  # public API is reached with its TLS and X-Forwarded-For, and Farseer, whose
+  # server renderer reads the API in-cluster with its own client. Outbound traffic is not
   # restricted — Blizzard, Raider.io, Rankwarden, MongoDB, Redis and DNS.
   podSelector:
     matchLabels:

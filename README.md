@@ -62,7 +62,13 @@ curl -H "Authorization: Bearer <access_token>" \
 ```
 
 The token request must carry an `Origin` from `CORS_ORIGINS`, or it is refused with
-403 "origin not allowed".
+403 "origin not allowed". The one exception is Farseer's server renderer, which
+authenticates with its client secret instead:
+
+```bash
+curl -X POST localhost:3001/oidc/token -u "$RENDERER_CLIENT_ID:$RENDERER_CLIENT_SECRET" \
+  -d grant_type=client_credentials -d scope=api:read
+```
 
 ### In Docker
 
@@ -115,7 +121,7 @@ All need a token except health, `/oidc` and the Battle.net login redirects
 
 | Route | Purpose |
 | --- | --- |
-| `POST /oidc/token` | Anonymous grant, `authorization_code` (Battle.net login, PKCE) and `refresh_token` grant (Origin-checked; the anonymous grant rate-limited) |
+| `POST /oidc/token` | Anonymous grant, `authorization_code` (Battle.net login, PKCE) and `refresh_token` grant (Origin-checked; the anonymous grant rate-limited). With `RENDERER_CLIENT_ID` set, also `client_credentials` for Farseer's server renderer: HTTP Basic, no Origin, `api:read` only |
 | `GET /oidc/auth` | Starts a Battle.net login: through `/auth/bnet/login/:uid` to Battle.net and back by `/auth/bnet/callback` |
 | `GET /oidc/.well-known/openid-configuration`, `/oidc/jwks` | Discovery and public keys |
 | `POST /oidc/token/revocation` | Revoke a refresh token (logout) |

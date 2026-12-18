@@ -23,7 +23,10 @@
 #   account link secret (ACCOUNT_LINK_SECRET). Replacing the signing key would
 #   log out every visitor; to rotate it, see scripts/generate-oidc-keys.mjs.
 #   Never replace ACCOUNT_LINK_SECRET: every account id stored in Rankwarden
-#   is derived from it.
+#   is derived from it. Also the server renderer's client secret
+#   (RENDERER_CLIENT_SECRET), which Farseer's own Secret must hold too: copy
+#   it there (deploy/README.md). Replacing it cuts Farseer's SSR off until
+#   Farseer has the new one.
 #
 # The MongoDB password of `rankwarden_backend` (read-only) is read from
 # Rankwarden's `mongodb-auth` Secret, where its create-secrets.sh made it.
@@ -113,6 +116,10 @@ ADMIN_API_KEY="${ADMIN_API_KEY:-$(random_password)}"
 ACCOUNT_LINK_SECRET="${ACCOUNT_LINK_SECRET:-$(existing "$NAMESPACE" soulseeker-app ACCOUNT_LINK_SECRET)}"
 ACCOUNT_LINK_SECRET="${ACCOUNT_LINK_SECRET:-$(random_password)}"
 
+# --- Server renderer's client secret (Farseer SSR): given, else kept, else generated
+RENDERER_CLIENT_SECRET="${RENDERER_CLIENT_SECRET:-$(existing "$NAMESPACE" soulseeker-app RENDERER_CLIENT_SECRET)}"
+RENDERER_CLIENT_SECRET="${RENDERER_CLIENT_SECRET:-$(random_password)}"
+
 apply_secret soulseeker-app Opaque \
   BLIZZARD_CLIENT_ID "$BLIZZARD_CLIENT_ID" \
   BLIZZARD_CLIENT_SECRET "$BLIZZARD_CLIENT_SECRET" \
@@ -125,7 +132,8 @@ apply_secret soulseeker-app Opaque \
   OIDC_COOKIE_KEYS "$OIDC_COOKIE_KEYS" \
   ACCOUNT_LINK_SECRET "$ACCOUNT_LINK_SECRET" \
   TURNSTILE_SECRET "${TURNSTILE_SECRET:-}" \
-  ADMIN_API_KEY "$ADMIN_API_KEY"
+  ADMIN_API_KEY "$ADMIN_API_KEY" \
+  RENDERER_CLIENT_SECRET "$RENDERER_CLIENT_SECRET"
 
 # --- Registry -------------------------------------------------------------------
 if [ -n "${GHCR_USERNAME:-}" ] && [ -n "${GHCR_TOKEN:-}" ]; then

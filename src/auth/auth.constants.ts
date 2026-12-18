@@ -13,11 +13,19 @@ export const SIGNING_ALG = 'ES256';
 /** Where the authorization server is mounted. `OIDC_ISSUER` must end in it. */
 export const OIDC_MOUNT_PATH = '/oidc';
 
-/** Account ids are `<kind>:<id>`: `anon:<uuid>`, or `bnet:<Battle.net account id>`. */
+/**
+ * Token subjects are `<kind>:<id>`: `anon:<uuid>`, `bnet:<Battle.net account
+ * id>`, or `client:<client id>` for a client acting for itself (the server
+ * renderer), which is no account.
+ */
 export const AccountKind = {
   Anonymous: 'anon',
   BattleNet: 'bnet',
+  Client: 'client',
 } as const;
+
+/** The subject of a token a client obtained for itself (`client_credentials`). */
+export const clientSubject = (clientId: string) => `${AccountKind.Client}:${clientId}`;
 
 /** The Battle.net account id in `bnet:<id>`, or null for any other subject. */
 export function battleNetIdOf(subject: string): number | null {

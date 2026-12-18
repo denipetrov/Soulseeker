@@ -216,6 +216,31 @@ replicas at once cost twice the budget and was synced to Rankwarden twice, which
 - **Authorization server.** oidc-provider at `/oidc`. `OIDC_ISSUER` must end in `/oidc`.
   There is one public client, `soulseeker-web`, with `token_endpoint_auth_method: none`
   and grants `urn:soulseeker:grant-type:anonymous` and `refresh_token`.
+- **Server renderer client** (Farseer's SSR), only when `RENDERER_CLIENT_ID` is set (with
+  `RENDERER_CLIENT_SECRET`, at least 32 characters; production config refuses one without
+  the other, or an id equal to `OIDC_CLIENT_ID`):
+  - Confidential, `client_secret_basic`, one grant: `client_credentials`
+    (`features.clientCredentials` is on only then). No redirect URIs, no refresh token.
+  - `api:read` only: `getResourceServerInfo` answers this client a copy of the resource
+    server with `scope: 'api:read'`, so `scope=api:read account` gets `api:read`. A client's
+    own `scope` metadata cannot do it: oidc-provider accepts only OpenID scopes there (it
+    refuses the client as `invalid_client_metadata`).
+  - Its JWT's `sub` is `client:<id>` (`formats.customizers.jwt`, `clientSubject`), not
+    oidc-provider's bare client id. `battleNetIdOf` reads it as no account, so LFG and
+    `/me` treat it as anonymous; `/session` says `anonymous: false`.
+  - The Origin gate lets a `POST` through without an Origin when its HTTP Basic header
+    names this client (`basicClientId`, form-decoded as RFC 6749 says). oidc-provider
+    then checks the secret (401 `invalid_client`). Any other client id without an Origin
+    is still 403.
+  - Not held to `RATE_LIMIT_TOKEN_PER_MINUTE`: that is the anonymous grant's
+    `IssuancePolicy`, which this grant never runs.
+  - `RateLimitGuard` gives its subject `RATE_LIMIT_RENDERER_PER_MINUTE` (3000) and no
+    per-IP limit: every render comes from the few Farseer pods.
+  - Refusals oidc-provider answers: another grant, or `client_credentials` by the browser
+    client, is 400 `invalid_request` "requested grant type is not allowed for this
+    client".
+  - Tests: `test/renderer-client.spec.ts`; `basicClientId` in
+    `src/auth/oidc/issuance-origins.spec.ts`.
 - **Anonymous grant** (`src/auth/oidc/anonymous.grant.ts`):
   - A `resource` other than `OIDC_API_RESOURCE` (exactly) is 400 `invalid_target`
     (RFC 8707). Without one, the token is for the API.
@@ -2399,6 +2424,7 @@ Each endpoint has one integration file:
 | --- | --- |
 | `/oidc/*`, `/session`, guards | `test/auth.spec.ts` |
 | Battle.net login, `/me/characters`, account links | `test/bnet-login.spec.ts` |
+| Farseer's server renderer client (`client_credentials`, its rate limit) | `test/renderer-client.spec.ts` |
 | budgets across replicas | `test/budgets.spec.ts` |
 | replicas sharing Redis: `DailyPass`, `SharedFlight` found-nothing, refresh-token reuse, account list, `deleteIf` | `test/multi-pod.spec.ts` |
 | compression | `test/compression.spec.ts` |

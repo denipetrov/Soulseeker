@@ -429,6 +429,18 @@ export const envSchema = z.object({
     }),
   /** Browser origins allowed to call the API and to obtain tokens. */
   CORS_ORIGINS: originCsv,
+  /**
+   * The front end's server renderer (SSR): a confidential client that obtains
+   * `api:read` tokens with `client_credentials` and HTTP Basic. Empty turns it
+   * off. Not a secret; its secret is `RENDERER_CLIENT_SECRET`.
+   */
+  RENDERER_CLIENT_ID: z.string().trim().default(''),
+  /** The renderer client's secret, at least 32 characters. A secret. */
+  RENDERER_CLIENT_SECRET: z
+    .string()
+    .trim()
+    .default('')
+    .refine((key) => key === '' || key.length >= 32, 'must be at least 32 characters, or empty'),
 
   // Battle.net login: the same Blizzard client as the API calls, on its OAuth host.
   /** Battle.net's OAuth host: `/authorize`, `/token` and `/userinfo` (not China's). */
@@ -466,6 +478,12 @@ export const envSchema = z.object({
   RATE_LIMIT_API_PER_MINUTE: positiveInt(120),
   /** API requests per client IP, across every subject behind it. */
   RATE_LIMIT_API_IP_PER_MINUTE: positiveInt(600),
+  /**
+   * API requests of the server renderer's token, which renders every
+   * visitor's first page. It is exempt from the per-IP limit: every render
+   * comes from the few addresses of the front end's pods.
+   */
+  RATE_LIMIT_RENDERER_PER_MINUTE: positiveInt(3000),
 
   // Cache.
   CACHE_DEFAULT_TTL_SECONDS: positiveInt(300),
@@ -673,6 +691,21 @@ const validatedEnvSchema = envSchema.superRefine((env, ctx) => {
       code: 'custom',
       path: ['OIDC_ISSUER'],
       message: 'must end in /oidc, where the authorization server is mounted',
+    });
+  }
+
+  if (Boolean(env.RENDERER_CLIENT_ID) !== Boolean(env.RENDERER_CLIENT_SECRET)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: [env.RENDERER_CLIENT_ID ? 'RENDERER_CLIENT_SECRET' : 'RENDERER_CLIENT_ID'],
+      message: 'RENDERER_CLIENT_ID and RENDERER_CLIENT_SECRET go together',
+    });
+  }
+  if (env.RENDERER_CLIENT_ID && env.RENDERER_CLIENT_ID === env.OIDC_CLIENT_ID) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['RENDERER_CLIENT_ID'],
+      message: 'must differ from OIDC_CLIENT_ID',
     });
   }
 
