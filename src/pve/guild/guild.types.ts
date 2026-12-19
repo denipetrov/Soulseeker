@@ -65,7 +65,8 @@ export interface GuildSummaryResponse extends GuildAnswer {
    * takes. Null for a guild Rankwarden has never ranked.
    */
   guildId: number | null;
-  guild: GuildBase;
+  /** With its `logo`, from Rankwarden's `guilds`, as every other answer has it; null for none. */
+  guild: GuildBase & { logo: string | null };
   raidProgression: SummaryPart['raidProgression'];
   raidRankings: SummaryPart['raidRankings'];
   members: GuildMember[];

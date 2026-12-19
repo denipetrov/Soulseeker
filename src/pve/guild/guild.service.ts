@@ -9,6 +9,7 @@ import { SingleFlight } from '../../common/utils/single-flight.js';
 import { startEarly } from '../../common/utils/start-early.js';
 import type { Env } from '../../config/env.schema.js';
 import { RaiderIoGuildApi } from '../../raiderio/guild.api.js';
+import { GuildLogos } from '../../guild-logos/guild-logos.store.js';
 import { anonymizeRaiderIoRoster, isHiddenMember } from '../../hidden/anonymize.js';
 import { HiddenList, type HiddenSet } from '../../hidden/hidden-list.service.js';
 import { CacheService } from '../../redis/cache.service.js';
@@ -17,7 +18,7 @@ import { SharedFlight } from '../../redis/shared-flight.service.js';
 import { BossIcons, bossIconKey } from '../../seasons/boss-icons.store.js';
 import { PveCatalogue } from '../../seasons/pve-catalogue.service.js';
 import type { GuildQuery } from './dto/guild-query.dto.js';
-import { GuildBoards } from './guild-boards.service.js';
+import { GuildBoards, type StoredGuild } from './guild-boards.service.js';
 import {
   bossKillPartOf,
   guildBaseOf,
@@ -82,6 +83,7 @@ export class GuildService {
     private readonly hidden: HiddenList,
     private readonly boards: GuildBoards,
     private readonly bossIcons: BossIcons,
+    private readonly logos: GuildLogos,
     config: ConfigService<Env, true>,
   ) {
     this.ttlMs = config.get('GUILD_CACHE_TTL_SECONDS', { infer: true }) * 1000;
@@ -95,22 +97,22 @@ export class GuildService {
     await this.assertKnownSlugs(query);
     const hidden = await hiddenRead;
 
-    // The guild's ids in Rankwarden, read once, alongside the cache or Raider.io:
+    // The guild as Rankwarden stores it, read once, alongside the cache or Raider.io:
     // for the hidden-guild check, and for every widget but the full roster.
-    const ids =
+    const stored =
       hidden.guilds.size > 0 || !query.showFullRoster
-        ? startEarly(this.boards.guildIds(query))
+        ? startEarly(this.boards.stored(query))
         : null;
 
     // A hidden guild is not there: the same 404, before the cache or Raider.io.
     // Guilds are hidden by Raider.io id, which a request by name only meets in
     // Rankwarden's `guilds`: one it never stored cannot be told hidden, and
     // Rankwarden only hides guilds it has stored ids for.
-    if (hidden.guilds.size > 0 && (await ids!).some((id) => hidden.isGuildHidden(id))) {
+    if (hidden.guilds.size > 0 && (await stored!).some(({ id }) => hidden.isGuildHidden(id))) {
       throw new NotFoundException('No such guild');
     }
 
-    return this.withoutHiddenPlayers(await this.answer(query, ids), hidden, query.region);
+    return this.withoutHiddenPlayers(await this.answer(query, stored), hidden, query.region);
   }
 
   /**
@@ -137,24 +139,27 @@ export class GuildService {
     return response;
   }
 
-  private async answer(query: GuildQuery, ids: Promise<number[]> | null): Promise<GuildResponse> {
+  private async answer(
+    query: GuildQuery,
+    early: Promise<StoredGuild[]> | null,
+  ): Promise<GuildResponse> {
     const id = `${query.region}:${query.realmSlug}:${query.guildName}`;
     const label = `${query.region}/${query.realmSlug}/${query.guildName}`;
 
     if (query.showFullRoster) return this.roster(query, id, label);
 
-    const guildIds = ids ?? this.boards.guildIds(query);
+    const stored = early ?? this.boards.stored(query);
     const forced =
       query.forceRefresh && (await this.cooldown.claim(`guild:${id}`, this.cooldownSeconds));
 
     if (query.raidEncounters && query.boss) {
-      return this.bossKill(query, id, label, forced, query.raidEncounters, query.boss, guildIds);
+      return this.bossKill(query, id, label, forced, query.raidEncounters, query.boss, stored);
     }
     if (query.raidEncounters) {
-      return this.raidEncounters(query, id, label, forced, query.raidEncounters, guildIds);
+      return this.raidEncounters(query, id, label, forced, query.raidEncounters, stored);
     }
 
-    return this.summary(query, id, label, forced, guildIds);
+    return this.summary(query, id, label, forced, stored);
   }
 
   private async summary(
@@ -162,7 +167,7 @@ export class GuildService {
     id: string,
     label: string,
     forced: boolean,
-    guildIds: Promise<number[]>,
+    stored: Promise<StoredGuild[]>,
   ): Promise<GuildSummaryResponse> {
     const { part, stale } = await this.served<SummaryPart>(
       `guild:${id}:summary`,
@@ -179,13 +184,14 @@ export class GuildService {
         return payload && summaryPartOf(payload, new Date());
       },
     );
-    const [guildId = null] = await guildIds;
+    // Neither is in Raider.io's profile. Read per answer, so cached parts need no refresh.
+    const [[guild], logoUrl] = await Promise.all([stored, this.logos.urls()]);
 
     return {
       region: query.region,
       realmSlug: query.realmSlug,
-      guildId,
-      guild: part.guild,
+      guildId: guild?.id ?? null,
+      guild: { ...part.guild, logo: logoUrl(guild?.logo) },
       raidProgression: part.raidProgression,
       raidRankings: part.raidRankings,
       members: part.members,
@@ -200,7 +206,7 @@ export class GuildService {
     label: string,
     forced: boolean,
     raid: string,
-    guildIds: Promise<number[]>,
+    stored: Promise<StoredGuild[]>,
   ): Promise<GuildRaidEncountersResponse> {
     const difficulty = query.difficulty!;
     const { part, stale } = await this.served<RaidEncountersPart>(
@@ -220,7 +226,9 @@ export class GuildService {
     );
 
     const [ranks, icons] = await Promise.all([
-      guildIds.then((ids) => this.boards.bossRanks(raid, difficulty, query.region, ids)),
+      stored.then((guilds) =>
+        this.boards.bossRanks(raid, difficulty, query.region, guilds.map(idOf)),
+      ),
       this.bossIcons.all(),
     ]);
 
@@ -248,7 +256,7 @@ export class GuildService {
     forced: boolean,
     raid: string,
     boss: string,
-    guildIds: Promise<number[]>,
+    stored: Promise<StoredGuild[]>,
   ): Promise<GuildBossKillResponse> {
     const difficulty: RaidDifficulty = query.difficulty!;
     const { part, stale } = await this.served<BossKillPart>(
@@ -271,7 +279,7 @@ export class GuildService {
     );
 
     const pulls = part.kill
-      ? await this.boards.pulls(raid, boss, difficulty, query.region, await guildIds)
+      ? await this.boards.pulls(raid, boss, difficulty, query.region, (await stored).map(idOf))
       : null;
 
     return {
@@ -396,6 +404,8 @@ export class GuildService {
     }
   }
 }
+
+const idOf = (guild: StoredGuild): number => guild.id;
 
 /** Roster entries whose `vantus` is true: Raider.io marks each player who used one on the kill. */
 export function vantusCountOf(roster: readonly unknown[]): number {

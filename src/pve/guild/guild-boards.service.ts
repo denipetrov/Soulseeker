@@ -15,6 +15,9 @@ export interface GuildKey {
   guildName: string;
 }
 
+/** What Rankwarden stores of a guild that Raider.io's profile lacks. */
+export type StoredGuild = Pick<GuildDocument, 'id' | 'logo'>;
+
 /** The guild's place on one boss's boards; null where it is not in the stored top 50. */
 export interface BossRank {
   worldRank: number | null;
@@ -44,9 +47,9 @@ export interface BossRank {
 export class GuildBoards {
   constructor(private readonly mongo: MongoService) {}
 
-  /** The guild's ids in `guilds`: one, rarely two names folding alike, none when unknown. */
-  async guildIds(key: GuildKey): Promise<number[]> {
-    const docs = await this.mongo
+  /** The guild in `guilds`: one, rarely two names folding alike, none when unknown. */
+  async stored(key: GuildKey): Promise<StoredGuild[]> {
+    return this.mongo
       .collection<GuildDocument>(Collections.Guilds)
       .find(
         {
@@ -54,11 +57,9 @@ export class GuildBoards {
           region: key.region,
           'realm.slug': key.realmSlug,
         },
-        { projection: { _id: 0, id: 1 }, hint: Indexes.GuildSearch },
+        { projection: { _id: 0, id: 1, logo: 1 }, hint: Indexes.GuildSearch },
       )
       .toArray();
-
-    return docs.map((doc) => doc.id);
   }
 
   /** The guild's rank on each boss of `raid`, by boss slug; a boss it is not ranked on is absent. */

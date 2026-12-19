@@ -679,7 +679,7 @@ Blizzard at runtime, so a class or spec Blizzard adds needs no deploy.
 
 ### Guild logos
 
-Every guild `logo` (raid and boss boards, favorites, search) is a copy of Raider.io's, at most
+Every guild `logo` (raid and boss boards, favorites, search, and `guild.logo` on the `/pve/guild` summary) is a copy of Raider.io's, at most
 128 px, WebP, served by `GET /guild-logos/<id>.webp`; null when Raider.io's CDN does not have
 it. Until the first pass, and for a logo added since, it is the original address.
 
@@ -1400,7 +1400,7 @@ kills from Blizzard's `encounters/raids`.
     so it is looked up in `guilds` by `searchNameOf(guildName)`, region and realm slug
     (`guild_search`, also the hidden-guild check). A guild Rankwarden never stored is on
     no board: every figure below is null, with no further read. The summary answers it as
-    `guildId` (the first, if two names fold alike; null when unknown), for the front end
+    `guildId` and `guild.logo` (the first, if two names fold alike; null when unknown), for the front end
     to save the guild as a favorite.
   - **`encounters[].worldRank` / `regionRank`** on the raid-encounters widget: the guild's
     `rank` on the boss's world and region boards at that difficulty, from `bosses`
