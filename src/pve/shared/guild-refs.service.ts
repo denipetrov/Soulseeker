@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 
 import type { GuildDocument } from '../../characters/entities/guild.entity.js';
 import { Collections } from '../../database/collections.js';
+import { GuildLogos } from '../../guild-logos/guild-logos.store.js';
 import { MongoService } from '../../database/mongo.service.js';
 
 /**
@@ -13,6 +14,7 @@ export interface GuildRef {
   id: number;
   name: string | null;
   faction: 'alliance' | 'horde' | null;
+  /** A small copy Soulseeker serves (`GuildLogos`); null when there is none. */
   logo: string | null;
   realm: string | null;
   realmSlug: string | null;
@@ -32,17 +34,23 @@ const factionOf = (faction: string | null | undefined): GuildRef['faction'] =>
  */
 @Injectable()
 export class GuildRefs {
-  constructor(private readonly mongo: MongoService) {}
+  constructor(
+    private readonly mongo: MongoService,
+    private readonly logos: GuildLogos,
+  ) {}
 
   /** A function from guild id to its ref; an id not stored gives a ref of nulls. */
   async byIds(ids: Iterable<number>): Promise<(id: number) => GuildRef> {
     const unique = [...new Set(ids)];
-    const docs = unique.length
-      ? await this.mongo
-          .collection<GuildDocument>(Collections.Guilds)
-          .find({ id: { $in: unique } }, { projection: PROJECTION })
-          .toArray()
-      : [];
+    const [docs, logoUrl] = await Promise.all([
+      unique.length
+        ? this.mongo
+            .collection<GuildDocument>(Collections.Guilds)
+            .find({ id: { $in: unique } }, { projection: PROJECTION })
+            .toArray()
+        : [],
+      this.logos.urls(),
+    ]);
     const byId = new Map(docs.map((doc) => [doc.id, doc]));
 
     return (id) => {
@@ -52,7 +60,7 @@ export class GuildRefs {
         id,
         name: guild?.name ?? null,
         faction: factionOf(guild?.faction),
-        logo: guild?.logo ?? null,
+        logo: logoUrl(guild?.logo),
         realm: guild?.realm?.name ?? null,
         realmSlug: guild?.realm?.slug ?? null,
         region: guild?.region ?? null,

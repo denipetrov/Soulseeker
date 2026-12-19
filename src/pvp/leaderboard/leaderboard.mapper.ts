@@ -3,6 +3,8 @@ import type {
   CharacterDocument,
   RatingRow,
 } from '../../characters/entities/character.entity.js';
+import type { Locale } from '../../blizzard/blizzard.constants.js';
+import { pvpTalentIcon, pvpTalentName } from '../../specs/pvp-talents.js';
 import { cutoffOf } from '../seasons/pvp-season.mapper.js';
 import { classIdOf, specIdOf } from '../specs.js';
 import type { Cutoff, Faction, PvpSeason } from '../seasons/pvp-season.types.js';
@@ -131,10 +133,30 @@ export function currentEntry(
         id,
         name,
         spellId: spellId ?? null,
+        // Filled as it is served (`withTalentArt`): a cached page outlives a pass.
+        iconUrl: null,
       })),
     })),
   };
 }
+
+/** Entries as served: each PvP talent named in `locale`, with its icon. */
+export const withTalentArt = (entries: LeaderboardEntry[], locale: Locale): LeaderboardEntry[] =>
+  entries.map((entry) =>
+    entry.talentLoadouts
+      ? {
+          ...entry,
+          talentLoadouts: entry.talentLoadouts.map((loadout) => ({
+            ...loadout,
+            pvpTalents: loadout.pvpTalents.map((talent) => ({
+              ...talent,
+              name: pvpTalentName(talent.id, locale, talent.name),
+              iconUrl: pvpTalentIcon(talent.id, talent.spellId),
+            })),
+          })),
+        }
+      : entry,
+  );
 
 /** An archived standing: self-contained, so nothing to enrich, and no profile. */
 export function archivedEntry(entry: ArchiveEntry, season: PvpSeason | null): LeaderboardEntry {

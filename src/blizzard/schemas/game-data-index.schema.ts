@@ -75,6 +75,18 @@ export const playableMediaSchema = z.looseObject({
   assets: z.array(z.looseObject({ key: z.string().optional(), value: z.string() })).optional(),
 });
 
+/** `data/wow/pvp-talent/index`: every PvP talent, one entry per spec that has it. */
+export const pvpTalentIndexSchema = z.looseObject({ pvp_talents: z.array(named) });
+
+/** `data/wow/pvp-talent/{id}`: only the spell it grants is read. */
+export const pvpTalentSchema = z.looseObject({
+  id: z.number().int(),
+  spell: z.looseObject({ id: z.number().int() }).optional(),
+});
+
+/** `data/wow/item/{id}` and `data/wow/spell/{id}`: only the name is read. */
+export const namedRecordSchema = named;
+
 /** `data/wow/pvp-tier/index`: every rated tier of every bracket type. */
 export const pvpTierIndexSchema = z.looseObject({ tiers: z.array(named) });
 

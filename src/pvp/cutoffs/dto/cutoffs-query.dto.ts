@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { DEFAULT_LOCALE, LOCALES } from '../../../blizzard/blizzard.constants.js';
+import { localeSchema } from '../../../localization/dto/game-names-query.dto.js';
 import { classSchema } from '../../class.schema.js';
 import { checkRoleFilters, roleSchema, subRoleSchema } from '../../roles.js';
 import { pvpBoardSchema } from '../../world.js';
@@ -47,6 +49,12 @@ export const cutoffsQuerySchema = z
       .meta({ description: 'Spec slug, e.g. `fire`. Needs class.' }),
     role: roleSchema,
     subRole: subRoleSchema,
+    locale: localeSchema.default(DEFAULT_LOCALE).meta({
+      description:
+        'The language of the PvP talents’ names, with `class` and `spec`. Defaults to `en_US`.',
+      enum: [...LOCALES],
+      example: 'de_DE',
+    }),
   })
   .superRefine((query, ctx) => {
     // A class alone narrows nothing, unless a role picks some of its specs.

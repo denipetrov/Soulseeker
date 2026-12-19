@@ -16,6 +16,7 @@ describe('cutoffsQuerySchema', () => {
       spec: null,
       role: null,
       subRole: null,
+      locale: 'en_US',
     });
   });
 

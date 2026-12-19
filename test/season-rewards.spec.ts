@@ -33,29 +33,39 @@ const achievement = (achievementId: number | null, name: string, extra: object =
   ...extra,
 });
 
+/** A PvP one: its rank is read from its name (`pvpRewardRankOf`). */
+const pvpAchievement = (key: string, achievementId: number, name: string, extra: object = {}) => ({
+  ...achievement(achievementId, name, extra),
+  rank: { key, division: null },
+});
+
 const LIVE_42 = [
-  achievement(62922, 'Venomous Gladiator: Midnight Season 2'),
-  achievement(62930, 'Gladiator: Midnight Season 2', {
+  pvpAchievement('rank-one-arena', 62922, 'Venomous Gladiator: Midnight Season 2'),
+  pvpAchievement('gladiator', 62930, 'Gladiator: Midnight Season 2', {
     mount: mount(2821),
     item: { id: 275302, name: 'Mount 2821' },
   }),
-  achievement(62940, 'Hero of the Horde: Venomous'),
+  pvpAchievement('rank-one-rbg', 62940, 'Hero of the Horde: Venomous'),
 ];
 const ARCHIVED_41 = [
-  achievement(61001, 'Gladiator: Midnight Season 1'),
-  achievement(61002, 'Duelist: Midnight Season 1'),
+  pvpAchievement('gladiator', 61001, 'Gladiator: Midnight Season 1'),
+  pvpAchievement('duelist', 61002, 'Duelist: Midnight Season 1'),
 ];
 /** Season 41 as a region that has not rolled over yet still has it: the archive wins. */
-const STALE_41 = [achievement(61001, 'Gladiator: Midnight Season 1 (stale)')];
+const STALE_41 = [pvpAchievement('gladiator', 61001, 'Gladiator: Midnight Season 1 (stale)')];
 /** No gear of its own: its label is its Gladiator title's word. */
-const ARCHIVED_39 = [achievement(39001, 'Prized Gladiator'), achievement(39002, 'Prized Legend')];
+const ARCHIVED_39 = [
+  pvpAchievement('gladiator', 39001, 'Prized Gladiator'),
+  pvpAchievement('rank-one-shuffle', 39002, 'Prized Legend'),
+];
 /** Owns gear under three labels; its Gladiator title names the right one. */
-const ARCHIVED_5 = [achievement(3336, 'Deadly Gladiator')];
+const ARCHIVED_5 = [pvpAchievement('gladiator', 3336, 'Deadly Gladiator')];
 /** A legacy season, written by Rankwarden from its own data: plain "Gladiator", no label. */
 const LEGACY_1 = [
   {
     achievementId: null,
     name: 'Gladiator',
+    rank: { key: 'gladiator', division: null },
     reward: null,
     title: 'Gladiator',
     mount: mount(169),

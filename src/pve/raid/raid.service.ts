@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
+import { BOSS_DIFFICULTIES, type BossDifficulty } from '../../characters/entities/boss.entity.js';
 import type { RaidBoardsDocument, RaidRankedGuild } from '../../characters/entities/raid.entity.js';
 import type { Env } from '../../config/env.schema.js';
 import { Collections } from '../../database/collections.js';
@@ -24,6 +25,9 @@ import { isoOrNull } from '../../common/utils/time.js';
  * one read of the raid document by `slug` (`raid_slug`), projected to that one
  * board, so the other boards (up to fifteen of them, ~180 KB each) are never
  * read. Then the board's guilds through `GuildRefs`, in one read.
+ *
+ * Without a difficulty, the hardest with guilds in the region, as
+ * `GET /pve/bosses` picks it, from each board's length.
  *
  * Cached in Redis per region, raid and difficulty for
  * `RAID_BOARD_CACHE_TTL_SECONDS`.
@@ -57,7 +61,7 @@ export class RaidService {
       });
     }
 
-    const key = ['pve:raid', query.region, raid.slug, query.difficulty].join(':');
+    const key = ['pve:raid', query.region, raid.slug, query.difficulty ?? '-'].join(':');
     // Hidden guilds off the board as it is served, so a cached board follows the
     // list at once; the others keep their ranks as Raider.io gave them. The
     // list is read alongside the board.
@@ -80,7 +84,8 @@ export class RaidService {
   }
 
   private async load(raid: CatalogueRaid, query: RaidQuery): Promise<RaidResponse> {
-    const { region, difficulty } = query;
+    const { region } = query;
+    const difficulty = query.difficulty ?? (await this.hardestRanked(raid.slug, region));
     const doc = await this.mongo.collection<RaidBoardsDocument>(Collections.Raids).findOne(
       { slug: raid.slug },
       {
@@ -102,6 +107,30 @@ export class RaidService {
       updatedAt: isoOrNull(doc?.guildsUpdatedAt?.[region]?.[difficulty]),
       guilds: board.map((row) => ranking(row, guildOf(row.guildId))),
     };
+  }
+
+  /** The hardest difficulty with a guild on the region's board; mythic when none has one. */
+  private async hardestRanked(slug: string, region: string): Promise<BossDifficulty> {
+    const [ranked] = await this.mongo
+      .collection(Collections.Raids)
+      .aggregate<Record<BossDifficulty, number>>([
+        { $match: { slug } },
+        { $limit: 1 },
+        {
+          $project: {
+            _id: 0,
+            ...Object.fromEntries(
+              BOSS_DIFFICULTIES.map((d) => [
+                d,
+                { $size: { $ifNull: [`$guilds.${region}.${d}`, []] } },
+              ]),
+            ),
+          },
+        },
+      ])
+      .toArray();
+
+    return BOSS_DIFFICULTIES.find((d) => (ranked?.[d] ?? 0) > 0) ?? 'mythic';
   }
 }
 

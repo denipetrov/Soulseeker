@@ -69,6 +69,16 @@ export interface LeaderboardEntry {
   talentLoadouts?: LeaderboardTalentLoadout[];
 }
 
+/** One chosen PvP talent, named in the language asked for. */
+export interface LeaderboardPvpTalent {
+  slot: number;
+  id: number;
+  name: string;
+  spellId: number | null;
+  /** On Blizzard's render server; null until Soulseeker has read the talents. */
+  iconUrl: string | null;
+}
+
 /** One spec's active loadout, in the entry's own field names. */
 export interface LeaderboardTalentLoadout {
   /** Slug, as `spec`: `shadow`. */
@@ -84,7 +94,7 @@ export interface LeaderboardTalentLoadout {
    * yet. `id` is the PvP talent, which differs by spec for one talent (Smoke
    * Bomb is 1209 for Subtlety, 3480 for Assassination): group by `spellId`.
    */
-  pvpTalents: { slot: number; id: number; name: string; spellId: number | null }[];
+  pvpTalents: LeaderboardPvpTalent[];
 }
 
 export interface LeaderboardResponse {

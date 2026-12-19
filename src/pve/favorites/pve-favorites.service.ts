@@ -9,6 +9,7 @@ import type { MplusCharacterDocument } from '../../characters/entities/mplus-cha
 import type { RaidRankedGuild } from '../../characters/entities/raid.entity.js';
 import { Collections } from '../../database/collections.js';
 import { MongoService } from '../../database/mongo.service.js';
+import { GuildLogos } from '../../guild-logos/guild-logos.store.js';
 import { HiddenList } from '../../hidden/hidden-list.service.js';
 import { isRaiderIoRegion } from '../../raiderio/raiderio.constants.js';
 import { CurrentSeasons } from '../../seasons/current-seasons.service.js';
@@ -70,6 +71,7 @@ export class PveFavoritesService {
     private readonly seasons: CurrentSeasons,
     private readonly catalogue: PveCatalogue,
     private readonly hidden: HiddenList,
+    private readonly logos: GuildLogos,
   ) {}
 
   async favorites(body: PveFavoritesBody): Promise<PveFavoritesResponse> {
@@ -142,7 +144,7 @@ export class PveFavoritesService {
   private async guilds(
     ids: number[],
   ): Promise<{ raid: CatalogueRaid | null; guilds: Map<number, GuildFavorite> }> {
-    const [raid, docs, hidden] = await Promise.all([
+    const [raid, docs, hidden, logoUrl] = await Promise.all([
       this.catalogue.currentRaid(),
       ids.length > 0
         ? this.mongo
@@ -151,6 +153,7 @@ export class PveFavoritesService {
             .toArray()
         : Promise.resolve([]),
       this.hidden.current(),
+      this.logos.urls(),
     ]);
 
     const shown = docs.filter((doc) => !hidden.isGuildHidden(doc.id));
@@ -165,7 +168,7 @@ export class PveFavoritesService {
         realmSlug: doc.realm.slug,
         realmName: doc.realm.name,
         faction: doc.faction ? doc.faction.toLowerCase() : null,
-        logo: doc.logo ?? null,
+        logo: logoUrl(doc.logo),
         progress: progressOf(doc, boards),
       });
     }

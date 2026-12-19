@@ -10,6 +10,7 @@ import { type SeasonAchievement, seasonAchievementOf } from '../../seasons/seaso
 import { pvpTitleKind } from '../character/pvp-history.js';
 import type { ArchiveSeasonDocument, SeasonStateDocument } from '../entities/season.entity.js';
 import type { PvpSeasonRewardsQuery } from './dto/pvp-season-rewards-query.dto.js';
+import { pvpRewardRankOf } from './pvp-reward-rank.js';
 import type {
   GearDocument,
   MountDocument,
@@ -347,7 +348,11 @@ export class PvpSeasonRewardsService {
       (document) => (document.achievements?.length ?? 0) > 0,
     );
 
-    const achievements = (withAchievements?.achievements ?? []).map(seasonAchievementOf);
+    const achievements = (withAchievements?.achievements ?? []).map((stored) => {
+      const achievement = seasonAchievementOf(stored);
+
+      return { ...achievement, rank: pvpRewardRankOf(achievement.name) };
+    });
     this.warnUnreadTitles(seasonId, achievements);
 
     return {

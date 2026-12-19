@@ -78,6 +78,8 @@ beforeAll(async () => {
           heroic: [ranked(1, 20)],
         },
         eu: { mythic: [ranked(1, 20)] },
+        // Nobody on Mythic yet.
+        kr: { mythic: [], heroic: [ranked(1, 20)], normal: [ranked(1, 10)] },
       },
       guildsUpdatedAt: { world: { mythic: READ_AT, heroic: READ_AT }, eu: { mythic: READ_AT } },
     },
@@ -203,11 +205,24 @@ describe('GET /pve/raid', () => {
     expect(heroic.body.guilds).toHaveLength(1);
   });
 
+  it('without a difficulty, gives the hardest with guilds, or mythic when none has', async () => {
+    const kr = await raid('raidSlug=current&region=kr');
+    expect(kr.body.difficulty).toBe('heroic');
+    expect(kr.body.guilds.map((g: Json) => g.guild.id)).toEqual([20]);
+
+    const tw = await raid('raidSlug=current&region=tw');
+    expect(tw.body).toMatchObject({ difficulty: 'mythic', guilds: [], updatedAt: null });
+
+    // One named is answered as asked, empty or not.
+    const named = await raid('raidSlug=current&region=kr&difficulty=mythic');
+    expect(named.body).toMatchObject({ difficulty: 'mythic', guilds: [] });
+  });
+
   it('gives an empty board and no updatedAt for a board never read', async () => {
-    const { status, body } = await raid('raidSlug=the-venomous-abyss&region=kr&difficulty=normal');
+    const { status, body } = await raid('raidSlug=the-venomous-abyss&region=tw&difficulty=normal');
 
     expect(status).toBe(200);
-    expect(body).toMatchObject({ region: 'kr', difficulty: 'normal', updatedAt: null, guilds: [] });
+    expect(body).toMatchObject({ region: 'tw', difficulty: 'normal', updatedAt: null, guilds: [] });
   });
 
   it('404 for a raid the catalogue does not hold', async () => {

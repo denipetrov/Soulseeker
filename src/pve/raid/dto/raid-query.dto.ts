@@ -20,8 +20,13 @@ export const raidQuerySchema = bossesQuerySchema.pick({ region: true }).extend({
     .trim()
     .toLowerCase()
     .pipe(z.enum(BOSS_DIFFICULTIES))
-    .default('mythic')
-    .meta({ description: 'Defaults to `mythic`.', enum: [...BOSS_DIFFICULTIES] }),
+    .optional()
+    .meta({
+      description:
+        'Without it, the hardest with guilds on the region’s board: mythic, then heroic, then ' +
+        'normal; `mythic` when none has any.',
+      enum: [...BOSS_DIFFICULTIES],
+    }),
 });
 
 export type RaidQuery = z.infer<typeof raidQuerySchema>;

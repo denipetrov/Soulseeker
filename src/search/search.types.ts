@@ -45,7 +45,7 @@ export interface GuildSuggestion {
   realmName: string;
   /** Lowercase: `alliance` or `horde`, as on characters; null when not stored. */
   faction: string | null;
-  /** Raider.io's logo image URL, as Rankwarden stores it; null when the guild has none. */
+  /** A small copy Soulseeker serves (`GuildLogos`); null when the guild has none. */
   logo: string | null;
 }
 

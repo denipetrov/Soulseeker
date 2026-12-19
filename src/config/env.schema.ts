@@ -311,6 +311,14 @@ export const envSchema = z.object({
   /** The rated PvP tiers and their rating bands, for `GET /pvp/tiers` (`SpecsJob`). */
   BLIZZARD_PATH_PVP_TIERS: pathTemplate('data/wow/pvp-tier/index', []),
   BLIZZARD_PATH_PVP_TIER: pathTemplate('data/wow/pvp-tier/{pvpTierId}', ['pvpTierId']),
+  /** PvP talents: their names and the spell each grants (`PvpTalentsJob`). */
+  BLIZZARD_PATH_PVP_TALENTS: pathTemplate('data/wow/pvp-talent/index', []),
+  BLIZZARD_PATH_PVP_TALENT: pathTemplate('data/wow/pvp-talent/{pvpTalentId}', ['pvpTalentId']),
+  /** Items and spells by id, for `GET /items-and-spells`; spell icons for PvP talents too. */
+  BLIZZARD_PATH_ITEM: pathTemplate('data/wow/item/{id}', ['id']),
+  BLIZZARD_PATH_ITEM_MEDIA: pathTemplate('data/wow/media/item/{id}', ['id']),
+  BLIZZARD_PATH_SPELL: pathTemplate('data/wow/spell/{id}', ['id']),
+  BLIZZARD_PATH_SPELL_MEDIA: pathTemplate('data/wow/media/spell/{id}', ['id']),
   // Achievements, for the raid bosses' icons (`BossIconsJob`): each boss's icon
   // is its "Mythic: <boss>" achievement's.
   BLIZZARD_PATH_ACHIEVEMENTS: pathTemplate('data/wow/achievement/index', []),
@@ -599,6 +607,31 @@ export const envSchema = z.object({
   SPECS_ENABLED: flag('true'),
   SPECS_REFRESH_SECONDS: positiveInt(86_400),
   SPECS_RETRY_SECONDS: positiveInt(3_600),
+  /**
+   * How long an item's or spell's name and icon (`/items-and-spells`) are kept.
+   * Blizzard changes them only with a patch.
+   */
+  ITEMS_AND_SPELLS_TTL_SECONDS: positiveInt(1_209_600),
+  /**
+   * Items and spells `/items-and-spells` may look up on Blizzard in one hour,
+   * across every visitor, at two requests each: those not cached yet. A caller
+   * asking for random ids then cannot spend the budget character pages need.
+   */
+  ITEMS_AND_SPELLS_LOOKUPS_PER_HOUR: positiveInt(3_000),
+  /**
+   * Small copies of the guild logos (`GuildLogosJob`), kept in Redis: one pass
+   * every `GUILD_LOGOS_REFRESH_SECONDS` (a day) across every replica, and as
+   * soon as a guild has a new logo. Each replica looks whether one is due at
+   * start-up and every `GUILD_LOGOS_RETRY_SECONDS` (an hour). Off in tests.
+   */
+  GUILD_LOGOS_ENABLED: flag('true'),
+  GUILD_LOGOS_REFRESH_SECONDS: positiveInt(86_400),
+  GUILD_LOGOS_RETRY_SECONDS: positiveInt(3_600),
+  /** Hosts logos are read from, subdomains included. Comma-separated; anything else is left as it is. */
+  GUILD_LOGO_HOSTS: z
+    .string()
+    .default('raiderio.net')
+    .transform((value) => split(value)),
   /**
    * How long the translated names (`/i18n/names`) count as fresh. They change
    * only with a patch, and a rebuild costs 8 Blizzard requests.

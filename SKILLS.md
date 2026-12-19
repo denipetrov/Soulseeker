@@ -99,7 +99,9 @@ of melee and ranged (§7, The spec table).
 | `SeasonsModule` | `CurrentSeasons` (PvP and M+ current season per region, 60 s in memory, one read at a time), `PveCatalogue` (raids and M+ seasons, in Redis), `BossIcons` (boss icon URLs, in Redis) |
 | `SearchModule` | `/search/suggestions` |
 | `PvpModule` | every `/pvp/*` route; `PvpSeasonsService`, `BoardEnricher`, `PvpSeasonRewardsService` |
-| `SpecsModule` | `SpecsJob`: Blizzard's classes, specs, races, expansions and PvP tiers, daily; `/classes-and-specs`, `/races`, `/expansions`, `/pvp/tiers` (`PlayableController`) |
+| `SpecsModule` | `SpecsJob`: Blizzard's classes, specs, races, expansions and PvP tiers, daily; `/classes-and-specs`, `/races`, `/expansions`, `/pvp/tiers` (`PlayableController`); `PvpTalentsJob` (PvP talent names and icons, daily); `/items-and-spells` |
+| `GuildLogosModule` | `GuildLogosJob` (small logo copies, daily), `GuildLogos` (their addresses), `/guild-logos/:file` |
+| `SiteValuesModule` | `/site-values` |
 | `PveModule` | every `/pve/*` route; `MplusSeasonResolver`, `GuildRefs`, `MplusSeasonsService`, `MplusRunsService`, `MplusSeasonRewardsService`, `BossIconsJob` (daily boss icon pass) |
 | `CharactersModule` | read-side entities (`src/characters/entities/`) and the shared identity DTO |
 | `NewsModule` | `/news/*`; `ForumApi` (Blizzard's forums, one post at a time), `NewsService` |
@@ -647,6 +649,61 @@ Blizzard at runtime, so a class or spec Blizzard adds needs no deploy.
   sub-role) and `test/specs.spec.ts` (a new class accepted by the filters after a pass,
   new races split by faction, one replica asking Blizzard, a failed pass).
 
+### PvP talents, items and spells
+
+- **`PvpTalentsJob`** (`src/specs/pvp-talents.job.ts`): every PvP talent's name in every
+  language and its icon, as one Redis value (`ss:cache:game:pvp-talents:v1`), loaded into
+  memory on each replica (`usePvpTalentData`). Scheduled as `SpecsJob` (`DailyPass`,
+  `SPECS_*`). The index names the talents; a record per talent gives its spell, a media
+  request per spell its icon: ~660 requests, 407 talents, 247 spells, all with an icon.
+  - `iconUrl` is on every `pvpTalents[]` of `/pvp/leaderboard` and `/pvp/cutoffs`, and on
+    each `pvpTalentSlots[]` of `/pvp/character`; null before the first pass. `locale` on the
+    first two names the talents. Names and icons are added as an answer is served, so
+    neither is in the cache or its key.
+- **`GET /items-and-spells?items=&spells=&locale=`** (`src/specs/items-and-spells.*`): up to
+  60 ids together, `{ locale, items, spells, complete }`, each `{ id, name, iconUrl }` in the
+  order asked. One Redis value per id holds every language for `ITEMS_AND_SPELLS_TTL_SECONDS`
+  (14 days). An id Blizzard does not have answers null for both and is kept a day.
+  - At most `ITEMS_AND_SPELLS_LOOKUPS_PER_HOUR` (3000) ids an hour are looked up, over every
+    caller, so it cannot spend the character pages' budget. An id not read (that ceiling, or
+    Blizzard failing) is left out and `complete` is false: ask again later.
+  - **Blizzard lacks many spells**: embellishment effects (1283697) and PvP talent spells
+    (198144) are 404 there. Take those from the fields that carry them.
+- **Embellishments** (`src/characters/embellishment.ts`): bonus id 8960 marks an embellished
+  piece in every language. `/pvp/character` gives each item `embellishment: { spellId, name }
+  | null`, from Blizzard's equipment, in the page's language. `/pve/character` gives it on
+  each gear item, named in English: Raider.io says which piece, and one Blizzard equipment
+  request (only for a character wearing one) says which effect. Both fields are null when
+  Blizzard failed or shows another piece worn; the page never fails for it.
+- **Tests.** `test/items-and-spells.spec.ts`, `src/characters/embellishment.spec.ts`.
+
+### Guild logos
+
+Every guild `logo` (raid and boss boards, favorites, search) is a copy of Raider.io's, at most
+128 px, WebP, served by `GET /guild-logos/<id>.webp`; null when Raider.io's CDN does not have
+it. Until the first pass, and for a logo added since, it is the original address.
+
+- **Why.** On 19 December 2026 the 10,800 guilds had 56 distinct addresses. 40 answered
+  403, 404 or 410, and some of the others were over 2 MB. All the copies take ~160 KB of Redis.
+- **Job.** `GuildLogosJob` (`src/guild-logos/`), a `DailyPass` fingerprinted by the addresses,
+  so a new one is read within the hour. Only `GUILD_LOGO_HOSTS` (and subdomains) are asked,
+  redirects are refused, 10 MB and 4096 × 4096 are the most it reads. 403, 404 and 410 store
+  null; any other failure keeps the last copy and leaves the pass due. Two at a time: the
+  process peaked ~50 MB above its resting size.
+- **Image route.** Public, as an `<img>` sends no token; `immutable` for a year, since the id
+  is the hash of the bytes; `Cross-Origin-Resource-Policy: cross-origin`.
+- **`sharp`** is a native dependency: the lock file must keep its `linuxmusl` build, or the
+  Alpine image fails to start.
+- **Tests.** `test/guild-logos.spec.ts`. The harness sets `GUILD_LOGOS_ENABLED=false`.
+
+### Site values
+
+`GET /site-values` (`src/site-values/`) gives the front end the values it would otherwise copy,
+read from the constants the validation uses: `lfg` (capacities, listing, window and text
+limits, raid sizes, key levels, ratings), `representationRatings` (the snapshot ratings) and
+`mplusArchive` (runs kept per board). Add a value here rather than repeating it in Farseer.
+Not here: the Gladiator row thresholds, which are Farseer's own configuration.
+
 ### Role and sub-role filters
 
 `/pvp/leaderboard`, `/pvp/cutoffs` and `/pve/mplus-leaderboard` take `role` (`tank`,
@@ -747,7 +804,7 @@ Battle.net id, so it is shown as is.
 
 ### PvP leaderboard
 
-`GET /pvp/leaderboard?region=&seasonId=&bracket=[&class=&spec=][&role=&subRole=][&page=&pageSize=]`
+`GET /pvp/leaderboard?region=&seasonId=&bracket=[&class=&spec=][&role=&subRole=][&page=&pageSize=][&locale=]`
 (`src/pvp/leaderboard/`). The parameters:
 
 - `bracket` is a family (`2v2`, `3v3`, `rbg`, `shuffle`, `blitz`) or one spec ladder by
@@ -1652,6 +1709,10 @@ achievement type and mapper) are in `src/seasons/season-rewards.ts`.
   no Elite set keeps its Gladiator one. Tabards are untouched.
   Mythic+ adds `slug`, `name` (Raider.io's, "MN Season 2"), `label` and `pvpSeasonId`. The mapper picks fields down to the mount, so a new Rankwarden field stays
   out until it is added here. No tier sets: Rankwarden dropped them.
+- **`rank`**, on PvP achievements: `{ key, division: 1 | 2 | null }` or null, read from the
+  English name (`pvpRewardRankOf`): `combatant` … `gladiator`, `legend`, `strategist`,
+  `battle-mender`, and `rank-one-arena`, `rank-one-shuffle`, `rank-one-blitz`,
+  `rank-one-rbg`. Key on it, never on the name.
 - **Labels.** PvP: the season's word on its gear and titles, "Wrathful", from `gear.label`
   (`seasonLabelOf` in the service). Only gear the season *owns* counts: a set earned in two
   seasons is its first season's (20 wore 19's Vindictive sets). Of those labels, the one its
@@ -1798,6 +1859,10 @@ shape, applied to the current Mythic+ season.
 dungeons and cutoffs, plus every affix: `{ seasons, affixes }`. It reads three small
 collections whole, and the season names of the two archives.
 
+- **Two lighter forms.** `?details=none` leaves `cutoffs` and `scoreColors` out of every
+  season (86 KB against 339, no Raider.io request); `GET /pve/mplus-seasons/:season` gives one
+  season in full (32 KB), reading only its own colours, 404 for an unknown one. A page wants the
+  light list plus its one season.
 - **Seasons** come from `mplus_seasons`, newest first (the catalogue's `newestFirst`). Each
   has `slug`, `name`, `shortName`, `expansionId`, `blizzardSeasonId`, and `starts` and
   `ends` per region. A running season's `2030-01-01` end is null, as on `/pve/raids`. The
@@ -1915,7 +1980,9 @@ top hundred guilds, from the `guilds` boards on Rankwarden's `raids` documents.
 
 - **Parameters.** `raidSlug` is required: a catalogue raid, or `current` (as on
   `/pve/bosses`). `region` defaults to `world` (or `us`, `eu`, `kr`, `tw`). `difficulty`
-  defaults to `mythic`. There is no fallback to an easier difficulty.
+  defaults to the hardest with guilds in that region (`mythic` when none has any), as
+  `/pve/bosses` picks it; one named is answered as asked, empty or not. `difficulty` in the
+  answer says which.
 - **Shape.**
   - `{ region, difficulty, raid, updatedAt, guilds }`. `raid` is `{ slug, name, icon,
     encounters }` from the catalogue, laid over the cached board as it is served, so boss
@@ -2444,6 +2511,8 @@ Each endpoint has one integration file:
 | `/pve/guild` | `test/guild.spec.ts` |
 | `/pvp/favorites`, `/pve/favorites` | `test/favorites.spec.ts` |
 | Spec table and `SpecsJob`; `/classes-and-specs`, `/races`, `/expansions`, `/pvp/tiers`; hero tree cleanup, expansion corrections | `test/specs.spec.ts`, `src/pvp/specs.spec.ts` |
+| `PvpTalentsJob`, `/items-and-spells`, `/site-values` | `test/items-and-spells.spec.ts` |
+| Guild logos job and `/guild-logos` | `test/guild-logos.spec.ts` |
 | PvE catalogue | `test/pve-catalogue.spec.ts`, `test/season-rollover.spec.ts` (Mythic+ and PvP rollovers, the current raid) |
 | Boss icons job and store | `test/boss-icons.spec.ts`, `src/pve/boss-icons/boss-icons.matcher.spec.ts` |
 | `/pve/raids`, `/pve/raid`, `/pve/bosses` | `test/pve-raids.spec.ts`, `test/pve-raid.spec.ts`, `test/pve-bosses.spec.ts` |
@@ -2506,9 +2575,13 @@ Raider.io quota); **S** marks a write to Rankwarden through its sync endpoint.
 | `/pve/character?region=us&realmSlug=illidan&characterName=Bondd&mplusSeasonScore=season-mn-2` | 200 **U**, `mythicPlusScores` only: no run lists, no `previousMythicScore` |
 | `/pve/guild?region=eu&realmSlug=tarren-mill&guildName=Echo` | 200 **U**, `members` of ranks 0 and 1 only |
 | `/pve/raids` | 200, 32 raids, `ends` null for open raids, one `current`, six `rerelease` |
-| `/pve/raid?raidSlug=current` | 200, `difficulty` `mythic`, ≤ 100 guilds |
+| `/pve/raid?raidSlug=current` | 200, `difficulty` the hardest with guilds, ≤ 100 guilds, `logo`s on `/guild-logos/` or null |
 | `/pve/bosses?raidSlug=current&top=3` | 200, one `difficulty` for the whole answer, ≤ 3 rankings per boss |
 | `/pve/mplus-seasons` | 200, 21 seasons, `affixes` non-empty, `scoreColors` on each |
+| `/pve/mplus-seasons?details=none` | 200, the same seasons without `cutoffs` and `scoreColors` |
+| `/pve/mplus-seasons/season-mn-2` | 200, one season with both |
+| `/items-and-spells?items=275302&locale=de_DE` | 200, a German name and an icon, `complete: true` |
+| `/site-values` | 200, `lfg`, `representationRatings`, `mplusArchive` |
 | `/pve/mplus-leaderboard?region=world&pageSize=5` | 200, `current: true`, scores non-increasing, `isFullyCovered` on each entry |
 | `/pve/mplus-leaderboard?subRole=melee&pageSize=5` | 200, `subRole: 'melee'`, every `profile.specId` a melee spec (81,004 on world) |
 | `/pvp/leaderboard?region=us&seasonId=42&bracket=shuffle&role=healer` | 200, `role: 'healer'`, `cutoff: null`, every entry's `bracket` a healer ladder |
@@ -2561,6 +2634,8 @@ costs real quota (a PvP page is ~14 Blizzard requests). Each S row rotates Rankw
 | `/pve/mplus-runs?season=season-nope` | 404 |
 | `/pve/mplus-runs?season=season-mn-1&dungeon=murder-row` | 404, not run in MN 1 |
 | `/pve/raid?raidSlug=nope` | 404 |
+| `/pve/mplus-seasons/season-nope` | 404 |
+| `/items-and-spells` (no ids, or over 60) | 400 |
 | `/pve/bosses?raidSlug=current&bossSlug=nope` | 404 |
 
 Every 400 body is `{ message: "Invalid <what>", issues: [{ path, message }] }`, and never

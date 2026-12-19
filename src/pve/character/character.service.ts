@@ -37,6 +37,7 @@ import {
   bossesPartOf,
   fullFields,
   fullPartOf,
+  hasEmbellishment,
   raidFields,
   raidPartOf,
   responseOf,
@@ -45,8 +46,9 @@ import {
   syncPayloadOf,
   type AnswerExtras,
   type AnswerParts,
+  withEmbellishments,
 } from './character.mapper.js';
-import type { BossesPart, PveCharacterResponse } from './character.types.js';
+import type { BossesPart, FullPart, PveCharacterResponse } from './character.types.js';
 import type { PveCharacterQuery } from './dto/character-query.dto.js';
 
 type PartName = keyof AnswerParts;
@@ -240,7 +242,10 @@ export class PveCharacterService {
 
           const fresh: AnswerParts = {};
           if (missing.includes('full')) {
-            fresh.full = fullPartOf(payload, fetchedAt, previousScoreOf(stored, payload));
+            fresh.full = await this.embellished(
+              query,
+              fullPartOf(payload, fetchedAt, previousScoreOf(stored, payload)),
+            );
           }
           if (missing.includes('raid')) {
             fresh.raid = raidPartOf(payload, query.raidProgression!, fetchedAt);
@@ -314,6 +319,33 @@ export class PveCharacterService {
           describeError(error),
       );
       return null;
+    }
+  }
+
+  /**
+   * The page with each piece's embellishment. Raider.io says which pieces have
+   * one but not its effect, so a character wearing one costs a Blizzard request
+   * for the gear. Never fails the page: without it the effect is null.
+   */
+  private async embellished(query: PveCharacterQuery, part: FullPart): Promise<FullPart> {
+    if (!hasEmbellishment(part) || !isRegion(query.region)) return withEmbellishments(part, null);
+
+    try {
+      return withEmbellishments(
+        part,
+        await this.profiles.getEquipment(
+          query.region,
+          query.realmSlug,
+          query.characterName,
+          DEFAULT_LOCALE,
+        ),
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Embellishments of ${query.region}/${query.realmSlug}/${query.characterName} not read: ` +
+          describeError(error),
+      );
+      return withEmbellishments(part, null);
     }
   }
 

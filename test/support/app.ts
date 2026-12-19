@@ -86,6 +86,10 @@ export async function bootTestApp(
     // Its start-up pass would ask the fake Blizzard in every test; its spec runs it by hand.
     BOSS_ICONS_ENABLED: 'false',
     SPECS_ENABLED: 'false',
+    GUILD_LOGOS_ENABLED: 'false',
+    // A developer's .env may name a renderer client; its spec sets its own.
+    RENDERER_CLIENT_ID: '',
+    RENDERER_CLIENT_SECRET: '',
     ...options.env,
   };
 

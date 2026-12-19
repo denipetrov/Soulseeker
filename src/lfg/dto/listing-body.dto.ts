@@ -8,7 +8,10 @@ import {
   LISTING_BRACKETS,
   LISTING_LANGUAGES,
   LISTING_TYPES,
+  KEY_LEVEL_LIMITS,
   MAX_DUNGEONS,
+  RAID_SIZE_LIMITS,
+  RATING_LIMITS,
   MAX_LISTING_DAYS,
   MAX_LISTING_MS,
   MAX_PAGE_SIZE,
@@ -145,8 +148,8 @@ const pvpListing = z.object({
   minRating: z
     .number()
     .int()
-    .min(0)
-    .max(5000)
+    .min(RATING_LIMITS.min)
+    .max(RATING_LIMITS.max)
     .nullish()
     .transform((v) => v ?? null),
   slots: slotsSchema,
@@ -163,8 +166,8 @@ const mplusListing = z.object({
         keyLevel: z
           .number()
           .int()
-          .min(2)
-          .max(40)
+          .min(KEY_LEVEL_LIMITS.min)
+          .max(KEY_LEVEL_LIMITS.max)
           .nullish()
           .transform((v) => v ?? null),
       }),
@@ -174,8 +177,8 @@ const mplusListing = z.object({
   minKeyLevel: z
     .number()
     .int()
-    .min(2)
-    .max(40)
+    .min(KEY_LEVEL_LIMITS.min)
+    .max(KEY_LEVEL_LIMITS.max)
     .nullish()
     .transform((v) => v ?? null),
   slots: slotsSchema,
@@ -187,12 +190,16 @@ const raidListing = z
     ...common,
     raid: slug,
     difficulty: lower(DIFFICULTIES),
-    groupSize: z.number().int().min(2).max(30),
+    groupSize: z.number().int().min(RAID_SIZE_LIMITS.min).max(RAID_SIZE_LIMITS.max),
   })
   .extend({ slots: slotsSchema })
   .superRefine((listing, ctx) => {
-    if (listing.difficulty === 'mythic' && listing.groupSize > 20) {
-      ctx.addIssue({ code: 'custom', path: ['groupSize'], message: 'is at most 20 on mythic' });
+    if (listing.difficulty === 'mythic' && listing.groupSize > RAID_SIZE_LIMITS.mythicMax) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['groupSize'],
+        message: `is at most ${RAID_SIZE_LIMITS.mythicMax} on mythic`,
+      });
     }
   });
 

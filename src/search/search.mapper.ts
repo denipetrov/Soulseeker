@@ -1,6 +1,7 @@
 import type { CharacterDocument } from '../characters/entities/character.entity.js';
 import type { GuildDocument } from '../characters/entities/guild.entity.js';
 import type { MplusCharacterDocument } from '../characters/entities/mplus-character.entity.js';
+import type { LogoUrlOf } from '../guild-logos/guild-logos.store.js';
 import type { CharacterSuggestion, GuildSuggestion } from './search.types.js';
 
 /** The fields a suggestion needs, and nothing else: talent loadouts are kilobytes each. */
@@ -111,6 +112,7 @@ export function mplusCharacterSuggestion(
 
 export function guildSuggestion(
   doc: Pick<GuildDocument, 'id' | 'name' | 'region' | 'realm' | 'faction' | 'logo'>,
+  logoUrl: LogoUrlOf,
 ): GuildSuggestion {
   return {
     id: doc.id,
@@ -119,6 +121,6 @@ export function guildSuggestion(
     realmSlug: doc.realm.slug,
     realmName: doc.realm.name,
     faction: faction(doc.faction),
-    logo: doc.logo ?? null,
+    logo: logoUrl(doc.logo),
   };
 }
