@@ -17,8 +17,11 @@ Rankwarden. It uses two Helm releases, deployed in this order by `scripts/deploy
    `allowedNamespaces` in its `mongodb` chart must list `soulseeker`. Without it,
    readiness fails on MongoDB and every sync times out.
 2. **Soulseeker's own upstream credentials exist**:
-   - a separate Blizzard API client at develop.battle.net;
-   - a separate Raider.io API key.
+   - a separate Blizzard API client at develop.battle.net, with
+     `https://api.rankwarden.gg/auth/bnet/callback` (`BNET_REDIRECT_URI`) among its
+     redirect URLs, or Log in with Battle.net fails with Blizzard's redirect error;
+   - a separate Raider.io API key;
+   - an application at dev.twitch.tv (client id and secret), for the live streams widget.
 
    Never reuse Rankwarden's: the point is that the two do not share a quota.
 3. **A Gateway exists**, with a listener for `api.rankwarden.gg`. Set
@@ -151,6 +154,21 @@ charts and scripts unchanged (2026-11-16), in the namespace then called `backend
   - Redis is open only to labelled pods in Soulseeker's namespace.
   - Soulseeker is refused to everything but the gateway namespace.
 - The HPA and PDB are created: the HPA at 2/6 replicas, the PDB allowing 1 disruption.
+
+Re-checked on 2026-12-21, after LFG, the server renderer client and guild logos were added:
+
+- The image builds (`npm run docker:build`). `sharp` loads its Alpine (musl) build inside it and
+  converts an image to WebP, running as user 1000 on a read-only root filesystem, as the pod does.
+- `config-check` passes inside the image with `env/production.env`, and refuses to start
+  without `RENDERER_CLIENT_SECRET`.
+- Both charts pass `helm lint` and render (Helm 3). The ConfigMap carries the new settings, and
+  the render fails if `ADMIN_API_KEY` or `RENDERER_CLIENT_SECRET` is put in the env file.
+- Rankwarden's `rankwarden` and `mongodb` charts admit `soulseeker`. Farseer's chart calls
+  `soulseeker.soulseeker.svc.cluster.local:3001` from the `farseer` namespace, which this
+  chart admits. Its public hostname, `rankwarden.gg`, matches `CORS_ORIGINS` and
+  `OIDC_REDIRECT_URIS`.
+
+Nothing was deployed to a cluster for this re-check.
 
 Not verified:
 
