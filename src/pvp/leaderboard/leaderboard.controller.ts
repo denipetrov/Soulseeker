@@ -58,6 +58,24 @@ const EXAMPLE: LeaderboardResponse = {
       profileStatus: 'ok',
       race: 'Gnome',
       accountId: 'q7Xk2mP9vR4sT1wY8zB3cD',
+      talentLoadouts: [
+        {
+          spec: 'arms',
+          specId: 71,
+          heroTalents: 'Slayer',
+          heroTalentId: 60,
+          talentLoadoutCode: 'CcEAAAAAAAAAAAAAAAAAAAAAAYmZ',
+          pvpTalents: [
+            {
+              slot: 2,
+              id: 5372,
+              name: 'Demolition',
+              spellId: 329033,
+              iconUrl: 'https://render.worldofwarcraft.com/us/icons/56/311430.jpg',
+            },
+          ],
+        },
+      ],
     },
   ],
 };

@@ -57,8 +57,8 @@ const SCORE_TIERS: Record<string, { score: number; rgbHex: string }[]> = {
 const scoreTierRequests = () =>
   app.upstream.requestsTo('/raiderio').filter((r) => r.path.endsWith('/score-tiers'));
 
-async function seasons(): Promise<{ status: number; body: Json }> {
-  const response = await fetch(`${app.url}/pve/mplus-seasons`, {
+async function seasons(path = ''): Promise<{ status: number; body: Json }> {
+  const response = await fetch(`${app.url}/pve/mplus-seasons${path}`, {
     headers: { authorization: `Bearer ${token}` },
   });
 
@@ -315,6 +315,47 @@ describe('GET /pve/mplus-seasons', () => {
     expect((await service.seasons()).seasons[0]!.scoreColors).toBeNull();
     await service.dungeon('season-mn-2', 'black-rook-hold');
     expect(scoreTierRequests()).toHaveLength(0);
+  });
+
+  it('leaves cutoffs and score colours out with details=none, and asks Raider.io nothing', async () => {
+    const full = (await seasons()).body;
+    await resetRedis(app);
+    app.upstream.requests.length = 0;
+
+    const { status, body } = await seasons('?details=none');
+    expect(status).toBe(200);
+    expect(body).toEqual({
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      seasons: full.seasons.map(({ cutoffs, scoreColors, ...rest }: Json) => rest),
+      affixes: full.affixes,
+    });
+    expect(scoreTierRequests()).toHaveLength(0);
+    expect((await seasons('?details=some')).status).toBe(400);
+  });
+
+  it('gives one season in full, reading only its own colours', async () => {
+    await resetRedis(app);
+    app.upstream.reset();
+    app.upstream.route((request) => {
+      const tiers = SCORE_TIERS[request.query.get('season') ?? ''];
+      return request.path.endsWith('/score-tiers')
+        ? tiers
+          ? { status: 200, body: tiers }
+          : { status: 400, body: {} }
+        : undefined;
+    });
+    const full = (await seasons()).body;
+    await resetRedis(app);
+    app.upstream.requests.length = 0;
+
+    const { status, body } = await seasons('/season-mn-2');
+    expect(status).toBe(200);
+    expect(body).toEqual(full.seasons.find((s: Json) => s.slug === 'season-mn-2'));
+    expect(body.cutoffs.us).toBeTruthy();
+    expect(scoreTierRequests()).toHaveLength(1);
+
+    expect((await seasons('/season-nope')).status).toBe(404);
+    expect((await seasons('/Not%20a%20slug')).status).toBe(400);
   });
 
   it('needs an access token', async () => {

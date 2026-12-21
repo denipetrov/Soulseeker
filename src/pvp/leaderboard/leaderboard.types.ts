@@ -1,3 +1,4 @@
+import type { ProfileStatus } from '../../characters/entities/character.entity.js';
 import type { Region } from '../../blizzard/blizzard.constants.js';
 import type { Cutoff } from '../seasons/pvp-season.types.js';
 import type { PvpBoard } from '../world.js';
@@ -53,7 +54,13 @@ export interface LeaderboardEntry {
   /** Blizzard's id for that tree. */
   heroTalentId?: number | null;
   level?: number | null;
-  profileStatus?: string | null;
+  /**
+   * Whether Blizzard still has the character's profile, as Rankwarden last
+   * found it: `ok`; `missing` (404: deleted, renamed, moved, or too long
+   * without a login); `unparseable` (Blizzard answered something Rankwarden
+   * cannot read). Null before Rankwarden first asked. Mark the other two.
+   */
+  profileStatus?: ProfileStatus | null;
   race?: string | null;
   /** Blizzard's race id. */
   raceId?: number | null;
@@ -67,6 +74,16 @@ export interface LeaderboardEntry {
   accountId?: string | null;
   /** The active loadout of each spec the character has one for; empty before enrichment. */
   talentLoadouts?: LeaderboardTalentLoadout[];
+}
+
+/** One chosen PvP talent, named in the language asked for. */
+export interface LeaderboardPvpTalent {
+  slot: number;
+  id: number;
+  name: string;
+  spellId: number | null;
+  /** On Blizzard's render server; null until Soulseeker has read the talents. */
+  iconUrl: string | null;
 }
 
 /** One spec's active loadout, in the entry's own field names. */
@@ -84,7 +101,7 @@ export interface LeaderboardTalentLoadout {
    * yet. `id` is the PvP talent, which differs by spec for one talent (Smoke
    * Bomb is 1209 for Subtlety, 3480 for Assassination): group by `spellId`.
    */
-  pvpTalents: { slot: number; id: number; name: string; spellId: number | null }[];
+  pvpTalents: LeaderboardPvpTalent[];
 }
 
 export interface LeaderboardResponse {

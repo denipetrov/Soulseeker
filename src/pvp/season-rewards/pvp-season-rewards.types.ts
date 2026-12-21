@@ -1,4 +1,11 @@
 import type { SeasonAchievement, SeasonMount } from '../../seasons/season-rewards.js';
+import type { PvpRewardRank } from './pvp-reward-rank.js';
+
+/** A PvP season's achievement, with the rank it stands for. */
+export interface PvpSeasonAchievement extends SeasonAchievement {
+  /** Null for an achievement that is no rank, such as a legacy mount's. */
+  rank: PvpRewardRank | null;
+}
 
 /** One PvP season in the season picker. */
 export interface PvpRewardSeason {
@@ -89,7 +96,7 @@ export interface PvpSeasonGear {
 /** What one PvP season awarded: titles and mounts by achievement, Vicious mounts, and gear. */
 export interface PvpSeasonRewards extends PvpRewardSeason {
   /** By achievement id, as Rankwarden stores them. Empty until Rankwarden has read them. */
-  achievements: SeasonAchievement[];
+  achievements: PvpSeasonAchievement[];
   /** Alliance first, then Horde. Empty before Battle for Azeroth Season 1 (26). */
   viciousMounts: PvpViciousMount[];
   gear: PvpSeasonGear;

@@ -39,7 +39,10 @@ const SUMMARY: GuildSummaryResponse = {
   region: 'eu',
   realmSlug: 'tarren-mill',
   guildId: 1047044,
-  guild: GUILD,
+  guild: {
+    ...GUILD,
+    logo: 'https://api.rankwarden.gg/guild-logos/2456295147a4dc4f9c64b7d17e9b915b.webp',
+  },
   raidProgression: {
     'tier-mn-1': {
       summary: '9/9 M',

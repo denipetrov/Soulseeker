@@ -11,6 +11,7 @@ import { GameDataApi, type PlayableRaceRecord } from '../blizzard/game-data.api.
 import type { NamedEntry } from '../blizzard/schemas/game-data-index.schema.js';
 import { isKnownRace, useRaceIds, type RaceIds } from '../characters/races.js';
 import { describeError } from '../common/utils/errors.js';
+import { inPool } from '../common/utils/in-pool.js';
 import type { Env } from '../config/env.schema.js';
 import { hasSubRole } from '../pvp/roles.js';
 import {
@@ -82,21 +83,6 @@ export interface SpecsPass {
   pvpTiers: number;
   /** Blizzard requests the pass made. */
   requests: number;
-}
-
-/** `work` over `items`, `CONCURRENCY` at a time, in the items' order. */
-async function inPool<T, R>(items: readonly T[], work: (item: T) => Promise<R>): Promise<R[]> {
-  const results: R[] = new Array<R>(items.length);
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: CONCURRENCY }, async () => {
-      while (next < items.length) {
-        const index = next++;
-        results[index] = await work(items[index]!);
-      }
-    }),
-  );
-  return results;
 }
 
 /**
@@ -226,7 +212,7 @@ export class SpecsJob implements OnApplicationBootstrap, OnApplicationShutdown {
     const seed = new Set(SEED_SPEC_TABLE.specs.map((spec) => spec.id));
 
     const specEntries = specIndex.filter((entry) => entry.name.en_US);
-    const specRecords = await inPool(specEntries, (entry) =>
+    const specRecords = await inPool(specEntries, CONCURRENCY, (entry) =>
       counted(() => this.gameData.playableSpecialization(entry.id)),
     );
     const specs: GameSpec[] = [];
@@ -260,18 +246,18 @@ export class SpecsJob implements OnApplicationBootstrap, OnApplicationShutdown {
       };
     });
 
-    const classIcons = await inPool(classIndex, (entry) =>
+    const classIcons = await inPool(classIndex, CONCURRENCY, (entry) =>
       counted(() => this.gameData.playableClassIcon(entry.id)),
     );
     const specIds = Object.keys(specData).map(Number);
-    const specIcons = await inPool(specIds, (id) =>
+    const specIcons = await inPool(specIds, CONCURRENCY, (id) =>
       counted(() => this.gameData.playableSpecializationIcon(id)),
     );
     specIds.forEach((id, index) => {
       specData[id]!.iconUrl = specIcons[index] ?? null;
     });
 
-    const raceRecords = await inPool(raceIndex, (entry) =>
+    const raceRecords = await inPool(raceIndex, CONCURRENCY, (entry) =>
       counted(() => this.gameData.playableRace(entry.id)),
     );
     const playableRaces = this.playableRaces(raceIndex, raceRecords, classById);
@@ -403,7 +389,7 @@ export class SpecsJob implements OnApplicationBootstrap, OnApplicationShutdown {
     tiers: NamedEntry[],
     counted: <T>(request: () => Promise<T>) => Promise<T>,
   ): Promise<Expansion[]> {
-    const instances = await inPool(tiers, (tier) =>
+    const instances = await inPool(tiers, CONCURRENCY, (tier) =>
       counted(() => this.gameData.journalExpansionInstances(tier.id)),
     );
     const listings = new Map<number, number>();
@@ -421,7 +407,7 @@ export class SpecsJob implements OnApplicationBootstrap, OnApplicationShutdown {
       return home;
     };
 
-    const kept = await inPool(tiers, async (tier) => {
+    const kept = await inPool(tiers, CONCURRENCY, async (tier) => {
       const ids = instances[tiers.indexOf(tier)]!;
       if (ids.length === 0) return true;
       // The instances fewest tiers list first: the likeliest to be this tier's own.
@@ -447,7 +433,9 @@ export class SpecsJob implements OnApplicationBootstrap, OnApplicationShutdown {
     ids: number[],
     counted: <T>(request: () => Promise<T>) => Promise<T>,
   ): Promise<PvpTier[]> {
-    const records = await inPool(ids, (id) => counted(() => this.gameData.pvpTier(id)));
+    const records = await inPool(ids, CONCURRENCY, (id) =>
+      counted(() => this.gameData.pvpTier(id)),
+    );
     const unknown = new Set<string>();
     const tiers = records.flatMap((record): PvpTier[] => {
       const bracket = PVP_TIER_BRACKET_TYPES[record.bracketType];

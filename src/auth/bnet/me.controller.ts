@@ -35,6 +35,7 @@ const EXAMPLE: MyCharactersResponse = {
       accessible: true,
       pvp: {
         seasonId: 42,
+        profileStatus: 'ok',
         brackets: [
           {
             bracket: 'shuffle-deathknight-unholy',

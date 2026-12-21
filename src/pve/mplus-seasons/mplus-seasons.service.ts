@@ -15,6 +15,7 @@ import type {
   MplusRegionCutoffs,
   MplusScoreColor,
   MplusSeason,
+  MplusSeasonSummariesResponse,
   MplusSeasonsResponse,
 } from './mplus-seasons.types.js';
 
@@ -103,7 +104,8 @@ const missingDungeon = (id: number): MplusDungeon => ({
  * every Rankwarden pass.
  *
  * - **`scoreColors`** from Raider.io (`mythic-plus/score-tiers`), only on
- *   `GET /pve/mplus-seasons` (`list`), never on the boards' reads (`seasons`,
+ *   `GET /pve/mplus-seasons` (`list`, not with `details=none`) and
+ *   `GET /pve/mplus-seasons/:season` (`one`), never on the boards' reads (`seasons`,
  *   `dungeon`). One value per season in Redis
  *   (`pve:mplus-score-colors:<slug>`): a day for a running season, 30 days for
  *   a finished one, an hour after a failure, which answers null. A cold cache
@@ -148,6 +150,25 @@ export class MplusSeasonsService {
         scoreColors: colors[index] ?? null,
       })),
     };
+  }
+
+  /** `GET /pve/mplus-seasons?details=none`: the list without cutoffs and score colours. */
+  async summaries(): Promise<MplusSeasonSummariesResponse> {
+    const { seasons, affixes } = await this.seasons();
+
+    return {
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      seasons: seasons.map(({ cutoffs, scoreColors, ...summary }) => summary),
+      affixes,
+    };
+  }
+
+  /** `GET /pve/mplus-seasons/:season`: one season in full, or a 404. */
+  async one(slug: string): Promise<MplusSeason> {
+    const season = (await this.seasons()).seasons.find((entry) => entry.slug === slug);
+    if (!season) throw new NotFoundException({ message: `No Mythic+ season ${slug}` });
+
+    return { ...season, scoreColors: await this.scoreColors(season) };
   }
 
   /** A season's score colours, from Redis or else Raider.io; null when there are none. */

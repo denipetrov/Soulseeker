@@ -597,6 +597,8 @@ describe('GET /me/characters', () => {
     expect(byName.Alpha).toMatchObject({ accessible: true, mplus: null });
     expect(byName.Alpha.pvp).toEqual({
       seasonId: 42,
+      // Not asked of Blizzard by Rankwarden yet.
+      profileStatus: null,
       brackets: [
         {
           bracket: 'shuffle-deathknight-unholy',

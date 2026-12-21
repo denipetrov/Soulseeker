@@ -74,6 +74,8 @@ export interface PvpTalentSlot {
   slotNumber: number;
   /** Talent and spell tooltip, as Blizzard shapes them; null for an empty slot. */
   selected: Record<string, unknown> | null;
+  /** The talent's icon on Blizzard's render server; null for an empty slot. Added as served. */
+  iconUrl?: string | null;
 }
 
 /** The active loadout of one specialisation. */
@@ -116,7 +118,10 @@ export interface PvpCharacterProfile {
 }
 
 export interface PvpCharacterEquipment {
-  /** Every equipped item, as Blizzard shapes it, without its API links. */
+  /**
+   * Every equipped item, as Blizzard shapes it, without its API links, plus, as
+   * served, `embellishment`: `{ spellId, name }`, or null.
+   */
   items: Record<string, unknown>[];
   sets: Record<string, unknown>[];
 }

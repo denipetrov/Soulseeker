@@ -84,7 +84,8 @@ export class RaidController {
     summary: 'One raid and its top hundred guilds',
     description:
       'The raid (name, icon, bosses in order) and its board for a region — `world` by ' +
-      'default — at one difficulty, `mythic` by default: the top hundred guilds, best first, ' +
+      'default — at one difficulty: the one asked for, else the hardest with guilds ' +
+      '(`difficulty` says which). The top hundred guilds, best first, ' +
       'each with its guild and every boss it has pulled and killed, as Rankwarden stores ' +
       'them. `guilds` is empty, and `updatedAt` null, for a board Rankwarden has not read. ' +
       'Cached for 10 minutes.',

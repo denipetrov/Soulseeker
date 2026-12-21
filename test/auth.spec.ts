@@ -38,6 +38,8 @@ describe('anonymous OAuth session', () => {
     expect(discovery.grant_types_supported).toEqual(
       expect.arrayContaining(['refresh_token', 'urn:soulseeker:grant-type:anonymous']),
     );
+    // Without RENDERER_CLIENT_ID no client may use it.
+    expect(discovery.grant_types_supported).not.toContain('client_credentials');
     expect(jwks.keys.length).toBeGreaterThan(0);
     expect(jwks.keys.every((key) => key.d === undefined)).toBe(true);
   });

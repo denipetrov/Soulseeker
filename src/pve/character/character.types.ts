@@ -1,4 +1,5 @@
 import type { MplusAlt } from '../../characters/account-alts.service.js';
+import type { Embellishment } from '../../characters/embellishment.js';
 import type { RaiderIoRegion } from '../../raiderio/raiderio.constants.js';
 
 /** Raider.io's base profile, sent with every answer whatever was asked. */
@@ -51,6 +52,12 @@ export interface PveGearItem {
   bonuses?: number[];
   enchants_detail?: unknown[];
   gems_detail?: unknown[];
+  /**
+   * The piece's embellishment, its name in English; null when it has none. Its
+   * `spellId` and `name` are null when Blizzard, which names them, could not be
+   * asked or shows another piece worn. Absent on pages cached before it was read.
+   */
+  embellishment?: Embellishment | null;
 }
 
 export interface PveGear {

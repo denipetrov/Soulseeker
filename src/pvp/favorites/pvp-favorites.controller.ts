@@ -39,6 +39,7 @@ const EXAMPLE: PvpFavoritesResponse = {
       race: 'Orc',
       raceId: 2,
       lastLoginAt: '2026-12-08T12:18:07.000Z',
+      profileStatus: 'ok',
       brackets: [
         {
           bracket: '2v2',

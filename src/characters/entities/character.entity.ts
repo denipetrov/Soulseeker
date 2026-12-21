@@ -85,7 +85,7 @@ export interface CharacterDocument {
   updatedAt: Date;
   /** Absent until Rankwarden has enriched the character. */
   profile?: CharacterProfile;
-  profileStatus?: 'ok' | 'missing' | 'unparseable';
+  profileStatus?: ProfileStatus;
   /**
    * Hidden from readers (Rankwarden's `POST /hidden`). The `*_ratings` rows
    * and the archive carry none: readers check the character, or the list.
@@ -140,3 +140,6 @@ export interface ArchiveEntry {
   won: number;
   lost: number;
 }
+
+/** Rankwarden's last read of a character's Blizzard profile (`characters.profileStatus`). */
+export type ProfileStatus = 'ok' | 'missing' | 'unparseable';

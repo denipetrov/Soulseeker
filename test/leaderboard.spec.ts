@@ -1,6 +1,7 @@
 import type { Db } from 'mongodb';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { usePvpTalentData } from '../src/specs/pvp-talents.js';
 import {
   anonymousTokens,
   bootTestApp,
@@ -262,10 +263,37 @@ describe('GET /pvp/leaderboard — current season', () => {
           heroTalents: 'Sunfury',
           heroTalentId: 3,
           talentLoadoutCode: 'CODE',
-          pvpTalents: [{ slot: 1, id: 5561, name: 'Ice Form', spellId: 198144 }],
+          pvpTalents: [{ slot: 1, id: 5561, name: 'Ice Form', spellId: 198144, iconUrl: null }],
         },
       ],
     });
+  });
+
+  it('gives each PvP talent its icon and its name in the language asked, on a cached page too', async () => {
+    const query = 'region=eu&seasonId=42&bracket=3v3';
+    const talent = async (extra = '') =>
+      (await board(query + extra)).body.entries[0].talentLoadouts[0].pvpTalents[0];
+    expect(await talent()).toMatchObject({ name: 'Ice Form', iconUrl: null });
+
+    const iconUrl = 'https://render.worldofwarcraft.com/us/icons/56/ice.jpg';
+    usePvpTalentData({
+      builtAt: '2026-12-19T00:00:00.000Z',
+      talents: { 5561: { name: { en_US: 'Ice Form', de_DE: 'Eisgestalt' }, spellId: 198144 } },
+      icons: { 198144: iconUrl },
+    });
+    try {
+      expect(await talent()).toMatchObject({ name: 'Ice Form', iconUrl });
+      expect(await talent('&locale=de_DE')).toEqual({
+        slot: 1,
+        id: 5561,
+        name: 'Eisgestalt',
+        spellId: 198144,
+        iconUrl,
+      });
+      expect((await board(`${query}&locale=xx_XX`)).status).toBe(400);
+    } finally {
+      usePvpTalentData(null);
+    }
   });
 
   it('answers nulls for what enrichment has not filled yet', async () => {

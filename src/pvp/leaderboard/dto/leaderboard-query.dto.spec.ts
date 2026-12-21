@@ -17,6 +17,7 @@ describe('leaderboardQuerySchema', () => {
       subRole: null,
       page: 1,
       pageSize: 50,
+      locale: 'en_US',
     });
   });
 

@@ -26,6 +26,9 @@ import {
   playableRaceSchema,
   playableSpecializationIndexSchema,
   playableSpecializationSchema,
+  namedRecordSchema,
+  pvpTalentIndexSchema,
+  pvpTalentSchema,
   pvpTierIndexSchema,
   pvpTierSchema,
   talentTreeIndexSchema,
@@ -56,6 +59,9 @@ export interface PvpTierRecord {
   /** Null for the top tier (Blizzard's 0): no ceiling. */
   maxRating: number | null;
 }
+
+/** What `GameDataApi.record` reads by id. */
+export type GameRecordKind = 'item' | 'spell';
 
 /** One Game Data index: path, namespace and the list it holds. */
 interface IndexSpec {
@@ -127,6 +133,8 @@ export class GameDataApi {
   private readonly journalPaths: { expansions: string; expansion: string; instance: string };
   private readonly mediaPaths: { class: string; specialization: string };
   private readonly pvpTierPaths: { index: string; one: string };
+  private readonly pvpTalentPaths: { index: string; one: string };
+  private readonly recordPaths: Record<GameRecordKind, { one: string; media: string }>;
 
   constructor(
     private readonly http: BlizzardHttpService,
@@ -159,6 +167,20 @@ export class GameDataApi {
     this.pvpTierPaths = {
       index: config.get('BLIZZARD_PATH_PVP_TIERS', { infer: true }),
       one: config.get('BLIZZARD_PATH_PVP_TIER', { infer: true }),
+    };
+    this.pvpTalentPaths = {
+      index: config.get('BLIZZARD_PATH_PVP_TALENTS', { infer: true }),
+      one: config.get('BLIZZARD_PATH_PVP_TALENT', { infer: true }),
+    };
+    this.recordPaths = {
+      item: {
+        one: config.get('BLIZZARD_PATH_ITEM', { infer: true }),
+        media: config.get('BLIZZARD_PATH_ITEM_MEDIA', { infer: true }),
+      },
+      spell: {
+        one: config.get('BLIZZARD_PATH_SPELL', { infer: true }),
+        media: config.get('BLIZZARD_PATH_SPELL_MEDIA', { infer: true }),
+      },
     };
   }
 
@@ -306,6 +328,48 @@ export class GameDataApi {
       minRating: tier.min_rating,
       maxRating: tier.max_rating > 0 ? tier.max_rating : null,
     };
+  }
+
+  /** Every PvP talent, named in every language. */
+  async pvpTalents(): Promise<NamedEntry[]> {
+    const payload = await this.http.get(this.region, this.pvpTalentPaths.index, {
+      namespace: 'static',
+      locale: null,
+    });
+
+    return pvpTalentIndexSchema.parse(payload).pvp_talents;
+  }
+
+  /** The id of the spell a PvP talent grants; null when Blizzard names none. */
+  async pvpTalentSpell(id: number): Promise<number | null> {
+    const payload = await this.http.get(
+      this.region,
+      fillPath(this.pvpTalentPaths.one, { pvpTalentId: id }),
+      { namespace: 'static', locale: 'en_US' },
+    );
+
+    return pvpTalentSchema.parse(payload).spell?.id ?? null;
+  }
+
+  /** An item's or spell's name in every language; null when Blizzard has no such record. */
+  async recordNames(kind: GameRecordKind, id: number): Promise<Record<string, string> | null> {
+    try {
+      const payload = await this.http.get(
+        this.region,
+        fillPath(this.recordPaths[kind].one, { id }),
+        { namespace: 'static', locale: null },
+      );
+
+      return namedRecordSchema.parse(payload).name;
+    } catch (error) {
+      if (error instanceof BlizzardApiError && error.isNotFound) return null;
+      throw error;
+    }
+  }
+
+  /** The URL of an item's or spell's icon on Blizzard's render server; null when it has none. */
+  async recordIcon(kind: GameRecordKind, id: number): Promise<string | null> {
+    return this.mediaIcon(fillPath(this.recordPaths[kind].media, { id }));
   }
 
   /** A media record's icon: the `icon` asset, else the only one (class media has no `key`). */

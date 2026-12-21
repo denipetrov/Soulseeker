@@ -19,7 +19,7 @@ import { CacheService } from '../../redis/cache.service.js';
 import { SharedFlight, type Flight } from '../../redis/shared-flight.service.js';
 import { RefreshCooldown } from '../../redis/refresh-cooldown.service.js';
 import { CharacterLoader, type CharacterRef } from './character.loader.js';
-import { responseOf, syncPayloadOf } from './character.mapper.js';
+import { responseOf, syncPayloadOf, withGameArt } from './character.mapper.js';
 import type { CorePart, LocalizedPart, PvpCharacterResponse } from './character.types.js';
 import type { CharacterQuery } from './dto/character-query.dto.js';
 
@@ -89,7 +89,7 @@ export class PvpCharacterService {
     // into `previousRating`, so the answer must see it to be current.
     if (sync) await this.syncBeforeReading(sync);
 
-    const answer = await this.withStandings(response);
+    const answer = withGameArt(await this.withStandings(response));
 
     return { ...answer, hasPvEData: await hasPvEData };
   }

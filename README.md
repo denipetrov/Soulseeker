@@ -20,9 +20,9 @@ Every API call needs an OAuth 2.0 access token, which Soulseeker issues itself.
 | --- | --- |
 | Runtime | Node 24, NestJS 12, TypeScript (ESM) |
 | Reads | MongoDB `rankwarden`, as the read-only `rankwarden_backend` user |
-| Writes | Redis (cache, budgets, rate limits, OAuth state, boss icons); Rankwarden's two sync endpoints |
-| Upstreams | Blizzard Profile API and Raider.io, **with Soulseeker's own credentials and budget** |
-| Auth | OAuth 2.0 server at `/oidc`; anonymous sessions now, Battle.net login later |
+| Writes | Redis (cache, budgets, rate limits, OAuth state, Looking for group listings, boss icons, guild logos); Rankwarden's sync endpoints (PvP characters, Mythic+ characters, account links, hidden list) |
+| Upstreams | Blizzard (Profile and Game Data APIs, Battle.net login) and Raider.io, **with Soulseeker's own credentials and budget**; Twitch Helix; Blizzard's WoW forums |
+| Auth | OAuth 2.0 server at `/oidc`: anonymous sessions, Battle.net login, and a confidential client for Farseer's server renderer |
 | Hosting | DigitalOcean Kubernetes, namespace `soulseeker`, 2–6 replicas behind the Gateway API, public at `api.rankwarden.gg` |
 
 ## Documentation
@@ -62,7 +62,13 @@ curl -H "Authorization: Bearer <access_token>" \
 ```
 
 The token request must carry an `Origin` from `CORS_ORIGINS`, or it is refused with
-403 "origin not allowed".
+403 "origin not allowed". The one exception is Farseer's server renderer, which
+authenticates with its client secret instead:
+
+```bash
+curl -X POST localhost:3001/oidc/token -u "$RENDERER_CLIENT_ID:$RENDERER_CLIENT_SECRET" \
+  -d grant_type=client_credentials -d scope=api:read
+```
 
 ### In Docker
 
@@ -103,19 +109,21 @@ Outside production, **http://localhost:3001/docs** documents every route.
    upstream request is charged to Soulseeker's budget first. When the budget is spent, a
    cached copy is served (`"stale": true`), or the answer is 503 with `Retry-After`.
 6. Fresh character data goes to Rankwarden (`POST /characters/sync`,
-   `POST /mplus/characters/sync`).
+   `POST /mplus/characters/sync`); a Battle.net login's character list goes to
+   `POST /accounts/characters`.
 
 ## Endpoints
 
-All need a token except health, `/oidc` and the Battle.net login redirects
-(`/auth/bnet/*`). Full parameters and responses are in the
+All need a token except health, `/oidc`, the Battle.net login redirects
+(`/auth/bnet/*`) and the guild logo images (`/guild-logos/*`). The two `/admin/*` routes
+take `X-Admin-Key` instead of a token. Full parameters and responses are in the
 [handbook](https://claude.ai/artifact/NinpdHpweHpZmjF6N5kmxv).
 
 **Platform**
 
 | Route | Purpose |
 | --- | --- |
-| `POST /oidc/token` | Anonymous grant, `authorization_code` (Battle.net login, PKCE) and `refresh_token` grant (Origin-checked; the anonymous grant rate-limited) |
+| `POST /oidc/token` | Anonymous grant, `authorization_code` (Battle.net login, PKCE) and `refresh_token` grant (Origin-checked; the anonymous grant rate-limited). With `RENDERER_CLIENT_ID` set, also `client_credentials` for Farseer's server renderer: HTTP Basic, no Origin, `api:read` only |
 | `GET /oidc/auth` | Starts a Battle.net login: through `/auth/bnet/login/:uid` to Battle.net and back by `/auth/bnet/callback` |
 | `GET /oidc/.well-known/openid-configuration`, `/oidc/jwks` | Discovery and public keys |
 | `POST /oidc/token/revocation` | Revoke a refresh token (logout) |
@@ -130,7 +138,7 @@ All need a token except health, `/oidc` and the Battle.net login redirects
 | --- | --- |
 | `GET /pvp/seasons` | Every PvP season, newest first: per region its dates, live/final flags, ladder families (`brackets`) and 3v3 and RBG title cutoffs |
 | `GET /pvp/season-rewards?season=42&includeSeasons=true` | One season's titles and mounts by achievement, Vicious mounts, and Gladiator and Elite sets, arsenals and tabards (default: the newest); `includeSeasons=true` adds every season, for a picker |
-| `GET /pvp/leaderboard?region=eu&seasonId=42&bracket=3v3&page=1` | A ladder page, live or archived; optional `class`/`spec`, or `role`/`subRole` |
+| `GET /pvp/leaderboard?region=eu&seasonId=42&bracket=3v3&page=1` | A ladder page, live or archived; optional `class`/`spec`, or `role`/`subRole`. `locale` names the PvP talents, each with its `iconUrl` |
 | `GET /pvp/cutoffs?region=eu&bracket=shuffle` | Title cutoffs and how many of each spec reach them, optionally for one `role`/`subRole`; with `class`+`spec`, the characters |
 | `GET /pvp/tier-list?region=eu&bracket=shuffle` | Every spec scored 0–100 and ranked S to D; tanks × 0.5 in arena (kept in D unless an outlier), tanks × 1.3 and healers × 1.1 in RBG and Blitz |
 | `GET /pvp/hero-talents?region=world&bracket=3v3&top=50` | Hero talent trees of each spec's top players |
@@ -158,12 +166,13 @@ Races Blizzard adds are read by the same daily job.
 | Route | Purpose |
 | --- | --- |
 | `GET /pve/character?region=us&realmSlug=illidan&characterName=Bondd` | One character from Raider.io (whole page, or `raidProgression` / `mplusSeasonScore`); syncs runs. `hasPvPData` (on a current PvP ladder); the whole page has `accountId` and, when linked, `alts` (every Mythic+ character of the account, with score and best runs) |
-| `GET /pve/guild?region=eu&realmSlug=tarren-mill&guildName=Echo` | One guild widget: summary (with `guildId`), `showFullRoster`, a raid, or one boss kill |
+| `GET /pve/guild?region=eu&realmSlug=tarren-mill&guildName=Echo` | One guild widget: summary (with `guildId` and `guild.logo`), `showFullRoster`, a raid, or one boss kill |
 | `POST /pve/favorites` `{ characters: [...], guilds: [1047044] }` | Up to 50 favorite characters (as on PvP) and 50 guilds (by id), from Rankwarden: each character's current Mythic+ standing, each guild's standing on the current raid's boards |
 | `GET /pve/raids` | Every catalogued raid, each boss with its `iconUrl`; the raid in progress marked `current`, re-releases with their `originalSlug` |
-| `GET /pve/raid?raidSlug=current&region=world&difficulty=mythic` | One raid's top 100 guilds |
+| `GET /pve/raid?raidSlug=current&region=world&difficulty=mythic` | One raid's top 100 guilds; without `difficulty`, the hardest with guilds |
 | `GET /pve/bosses?region=world&raidSlug=current&top=10` | The first guilds to kill each boss |
-| `GET /pve/mplus-seasons` | Every Mythic+ season with dungeons, cutoffs, `hasArchivedData` and Raider.io's score colours, and every affix |
+| `GET /pve/mplus-seasons` | Every Mythic+ season with dungeons, cutoffs, `hasArchivedData` and Raider.io's score colours, and every affix; `details=none` leaves out cutoffs and colours (86 KB, not 339) |
+| `GET /pve/mplus-seasons/season-mn-2` | One of those seasons in full |
 | `GET /pve/mplus-leaderboard?region=world&season=current&class=mage&spec=arcane` | Mythic+ characters by score, paged; optional `class`/`spec`, or `role`/`subRole` |
 | `GET /pve/mplus-runs?region=world&season=current&dungeon=murder-row` | Mythic+ runs by score, paged |
 | `GET /pve/mplus-run?keystoneRunId=19324786` | One run's details and roster, from Raider.io |
@@ -221,6 +230,7 @@ To get the admin key in the cluster:
 | Route | Purpose |
 | --- | --- |
 | `GET /i18n/names?locale=de_DE` | Class, spec, race, hero talent, affix, dungeon, raid and boss names in one language, from Blizzard, for translating what Raider.io sends in English |
+| `GET /items-and-spells?items=275302&spells=2061&locale=de_DE` | Names and icons of up to 60 items and spells by id, from Blizzard, kept for 14 days |
 | `GET /classes-and-specs?locale=de_DE` | Every class (colour, icon) with its playable specs (role, sub-role, icon) and each spec's two hero talent trees: exactly what the `class` and `spec` filters accept |
 | `GET /races?locale=de_DE` | Every race by Blizzard id, with faction, allied-race flag and playable classes |
 | `GET /expansions?locale=de_DE` | Every expansion, newest first: `id` as `expansionId` elsewhere (11 Midnight), the journal id and the name (Blizzard's; European languages keep the English titles) |
@@ -231,6 +241,13 @@ by the ids and slugs every answer carries. `/pvp/character` is already translate
 `locale`. Languages: `en_US`, `es_ES`, `pt_BR`, `fr_FR`, `de_DE`, `ru_RU`, `ko_KR`, `zh_CN`,
 and Blizzard's others.
 
+**For the site**
+
+| Route | Purpose |
+| --- | --- |
+| `GET /site-values` | The limits and fixed lists Soulseeker validates with (Looking for group limits, representation ratings, Mythic+ archive sizes), so the front end keeps no copy |
+| `GET /guild-logos/<id>.webp` | A guild's logo at 128 px, copied daily from Raider.io's CDN. Public, for `<img>`; every `logo` already points here |
+
 ## Testing
 
 | Command | What it runs | Needs |
@@ -239,6 +256,7 @@ and Blizzard's others.
 | `npm run test:int` | Integration tests, `test/**/*.spec.ts`: the real app on real MongoDB and Redis, with fake upstreams | `npm run db:up` (and a MongoDB) |
 | `npm run test:all` | Both | |
 | `npm run typecheck` / `npm run lint` | TypeScript and ESLint | |
+| `npm run config:check` | The configuration check, without starting the app | |
 
 Tests use only `soulseeker_test_*` databases and `sstest_*` Redis keys, and every
 upstream points at a local fake, so they never touch your data or spend real quota.
@@ -251,7 +269,7 @@ two Helm releases: `redis` and `soulseeker` (with an autoscaler, 2–6 replicas)
 ```bash
 git tag v0.1.0 && git push --tags          # publishes the image
 # then run the Deploy workflow, or by hand:
-bash deploy/scripts/create-secrets.sh      # with BLIZZARD_*, RAIDER_IO_API_KEY, GHCR_* set
+bash deploy/scripts/create-secrets.sh      # with BLIZZARD_*, RAIDER_IO_API_KEY, TWITCH_*, GHCR_* set
 bash deploy/scripts/deploy.sh v0.1.0
 ```
 
@@ -272,8 +290,11 @@ src/
                               bnet/: Battle.net login and /me/*
   blizzard/  raiderio/        upstream clients and their response schemas
   rankwarden/                 sync client and mirrored request schemas
+  characters/                 shared character pieces: read-side entities, alts, favorite keys, embellishments
   seasons/                    current seasons, raid and Mythic+ catalogue
   search/                     /search/suggestions
+  guild-logos/                GuildLogosJob: small copies of the guild logos, daily; /guild-logos
+  site-values/                /site-values
   pvp/                        PvP endpoints; specs.ts holds the class and spec table
   specs/                      SpecsJob: Blizzard's classes, specs, races, expansions and PvP tiers, daily; /classes-and-specs, /races, /expansions, /pvp/tiers
   pve/                        PvE endpoints; shared/ holds the season resolver and guild join

@@ -4,6 +4,7 @@ import type { ConfigService } from '@nestjs/config';
 import Provider, {
   errors,
   interactionPolicy,
+  type ClientMetadata,
   type KoaContextWithOIDC,
   type ResourceServer,
 } from 'oidc-provider';
@@ -14,6 +15,7 @@ import {
   ACCOUNT_SCOPE,
   ANONYMOUS_GRANT_TYPE,
   API_READ_SCOPE,
+  clientSubject,
   SIGNING_ALG,
 } from '../auth.constants.js';
 import type { AccountService } from './account.service.js';
@@ -62,6 +64,12 @@ function alwaysLogin() {
  *   `bnet:<id>` (`api:read account`);
  * - `refresh_token`, for both.
  *
+ * And, when `RENDERER_CLIENT_ID` is set, one confidential client: the front
+ * end's server renderer (SSR). It authenticates with its secret (HTTP Basic)
+ * and has one grant, `client_credentials`, which gives it `api:read` and
+ * never `account`; its tokens' subject is `client:<id>`. It renders pages as
+ * an anonymous visitor sees them.
+ *
  * Access tokens are JWTs for one resource, the API, so the API verifies them
  * locally against the public keys without a call back here.
  */
@@ -96,6 +104,24 @@ export function createOidcProvider(
     jwt: { sign: { alg: SIGNING_ALG } },
   };
 
+  const rendererId = config.get('RENDERER_CLIENT_ID', { infer: true }) || null;
+  // What the renderer may hold: the resource's scopes narrowed to `api:read`.
+  // A client's own `scope` cannot say it: oidc-provider takes OpenID scopes
+  // only there, never a resource server's.
+  const rendererApi: ResourceServer = { ...api, scope: API_READ_SCOPE };
+  const renderer: ClientMetadata | null = rendererId
+    ? {
+        client_id: rendererId,
+        client_secret: config.get('RENDERER_CLIENT_SECRET', { infer: true }),
+        token_endpoint_auth_method: 'client_secret_basic',
+        grant_types: ['client_credentials'],
+        response_types: [],
+        redirect_uris: [],
+        // No ID token ever, but the metadata must name an enabled alg.
+        id_token_signed_response_alg: SIGNING_ALG,
+      }
+    : null;
+
   const provider = new Provider(issuer, {
     adapter: redisAdapterFactory(redis.client, config.get('REDIS_KEY_PREFIX', { infer: true })),
     clients: [
@@ -109,6 +135,7 @@ export function createOidcProvider(
         // The provider's default is RS256; the keys here are ES256 only.
         id_token_signed_response_alg: SIGNING_ALG,
       },
+      ...(renderer ? [renderer] : []),
     ],
     jwks: keys.privateJwks as never,
     cookies: { keys: cookieKeys },
@@ -129,13 +156,26 @@ export function createOidcProvider(
     features: {
       devInteractions: { enabled: false },
       revocation: { enabled: true },
+      // The server renderer's grant; no other client is allowed it.
+      clientCredentials: { enabled: rendererId !== null },
       resourceIndicators: {
         enabled: true,
         defaultResource: () => resource,
         useGrantedResource: () => true,
-        getResourceServerInfo: (_ctx, indicator) => {
+        getResourceServerInfo: (_ctx, indicator, client) => {
           if (indicator !== resource) throw new errors.InvalidTarget();
-          return api;
+          return rendererId && client.clientId === rendererId ? rendererApi : api;
+        },
+      },
+    },
+    formats: {
+      customizers: {
+        // A client's own token says so in its subject, `client:<id>`, rather
+        // than oidc-provider's bare client id: no account id has that form.
+        jwt: (_ctx, token, jwt) => {
+          if (token.kind === 'ClientCredentials') {
+            jwt.payload.sub = clientSubject(String(jwt.payload.client_id));
+          }
         },
       },
     },
@@ -174,7 +214,7 @@ export function createOidcProvider(
   }
 
   // Before the provider's own routing: see `tokenOriginGate`.
-  provider.use(tokenOriginGate(origins));
+  provider.use(tokenOriginGate(origins, rendererId));
 
   provider.registerGrantType(
     ANONYMOUS_GRANT_TYPE,

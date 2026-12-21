@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { BlizzardModule } from '../blizzard/blizzard.module.js';
 import { CharactersModule } from '../characters/characters.module.js';
+import { GuildLogosModule } from '../guild-logos/guild-logos.module.js';
 import { RaiderIoModule } from '../raiderio/raiderio.module.js';
 import { RankwardenModule } from '../rankwarden/rankwarden.module.js';
 import { SeasonsModule } from '../seasons/seasons.module.js';
@@ -50,7 +51,14 @@ import { MplusSeasonResolver } from './shared/mplus-season.resolver.js';
  * favorite characters and guilds, from Rankwarden.
  */
 @Module({
-  imports: [RaiderIoModule, BlizzardModule, RankwardenModule, SeasonsModule, CharactersModule],
+  imports: [
+    RaiderIoModule,
+    BlizzardModule,
+    RankwardenModule,
+    SeasonsModule,
+    CharactersModule,
+    GuildLogosModule,
+  ],
   controllers: [
     PveCharacterController,
     GuildController,

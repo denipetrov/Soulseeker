@@ -97,6 +97,14 @@ export interface MplusAffix {
   icon: string | null;
 }
 
+/** A season without its cutoffs and score colours, 4/5 of its size (`details=none`). */
+export type MplusSeasonSummary = Omit<MplusSeason, 'cutoffs' | 'scoreColors'>;
+
+export interface MplusSeasonSummariesResponse {
+  seasons: MplusSeasonSummary[];
+  affixes: MplusAffix[];
+}
+
 export interface MplusSeasonsResponse {
   /** Newest expansion first, then the latest to open within it. */
   seasons: MplusSeason[];

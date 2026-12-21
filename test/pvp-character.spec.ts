@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 
 import { BlizzardBudget } from '../src/common/quota/budgets.js';
 import { CacheService } from '../src/redis/cache.service.js';
+import { usePvpTalentData } from '../src/specs/pvp-talents.js';
 import type { RecordedRequest } from './support/fake-upstream.js';
 import {
   anonymousTokens,
@@ -84,7 +85,17 @@ const PAYLOADS: Record<string, unknown> = {
       },
     ],
   },
-  '/equipment': { equipped_items: [{ item: { id: 1 }, slot: { type: 'HEAD', name: 'Head' } }] },
+  '/equipment': {
+    equipped_items: [
+      { item: { id: 1 }, slot: { type: 'HEAD', name: 'Head' } },
+      {
+        item: { id: 2 },
+        slot: { type: 'WRIST', name: 'Wrist' },
+        bonus_list: [13621, 8960],
+        spells: [{ spell: ref(1283697, 'Darkmoon Sigil'), description: 'Text' }],
+      },
+    ],
+  },
   '/achievements/statistics': {
     categories: [
       {
@@ -265,6 +276,37 @@ describe('GET /pvp/character', () => {
     expect(blizzard()).toHaveLength(FULL_LOOKUP);
   });
 
+  it('adds each PvP talent icon and each embellishment as it serves the page', async () => {
+    const first = (await lookup()).body;
+    expect(first.equipment.items.map((item: Json) => item.embellishment)).toEqual([
+      null,
+      { spellId: 1283697, name: 'Darkmoon Sigil' },
+    ]);
+    const icons = (body: Json) =>
+      body.specializations.specializations[0].pvpTalentSlots.map((slot: Json) => [
+        slot.slotNumber,
+        slot.iconUrl,
+      ]);
+    expect(icons(first).every(([, icon]: [number, string | null]) => icon === null)).toBe(true);
+
+    usePvpTalentData({
+      builtAt: '2026-12-19T00:00:00.000Z',
+      // Slot 1 names no spell: found by its talent.
+      talents: { 5553: { name: { en_US: 'Ultimate Sacrifice' }, spellId: 199450 } },
+      icons: { 199450: 'https://render/sacrifice.jpg', 199452: 'https://render/ward.jpg' },
+    });
+    try {
+      // The page is cached by now.
+      expect(Object.fromEntries(icons((await lookup()).body))).toMatchObject({
+        1: 'https://render/sacrifice.jpg',
+        3: 'https://render/ward.jpg',
+      });
+      expect(blizzard()).toHaveLength(FULL_LOOKUP);
+    } finally {
+      usePvpTalentData(null);
+    }
+  });
+
   it('loads a page asked twice at once on one replica once, and syncs it once', async () => {
     const [a, b] = await Promise.all([lookup(), lookup()]);
 
@@ -428,7 +470,11 @@ describe('GET /pvp/character', () => {
         .updateOne({ characterId: 203724421 }, { $set: { accountId: ACCOUNT } });
       await db.collection('characters').insertMany([
         alt('us', 1001, 'Healbot'),
-        alt('eu', 1001, 'Euroalt', { brackets: { '3v3': standing(2700, 50) }, profile: undefined }),
+        alt('eu', 1001, 'Euroalt', {
+          brackets: { '3v3': standing(2700, 50) },
+          profile: undefined,
+          profileStatus: 'missing',
+        }),
         // A past season, another account, a hidden player: none of them.
         alt('us', 1002, 'Oldalt', { seasonId: 41 }),
         alt('us', 1003, 'Stranger', { accountId: 'zzzzzzzzzzzzzzzzzzzzzz' }),
@@ -466,6 +512,8 @@ describe('GET /pvp/character', () => {
         race: null,
         raceId: null,
         lastLoginAt: null,
+        // Blizzard answered 404 for it at Rankwarden's last look: the front end marks it.
+        profileStatus: 'missing',
         brackets: [expect.objectContaining({ bracket: '3v3', family: '3v3', rating: 2700 })],
       });
       // Every ladder by family, best first within one; a 0 rating is no ladder.
@@ -489,6 +537,7 @@ describe('GET /pvp/character', () => {
         race: 'Troll',
         raceId: 8,
         lastLoginAt: '2026-12-08T20:00:00.000Z',
+        profileStatus: null,
         brackets: [
           {
             bracket: '2v2',

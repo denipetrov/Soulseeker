@@ -98,7 +98,8 @@ beforeAll(async () => {
   await db.collection('characters').insertMany([
     pvp('Biba'),
     pvp('Bìbà'),
-    { ...pvp('BIBAZAVR'), accountId: 'q7Xk2mP9vR4sT1wY8zB3cD' },
+    // Blizzard answered 404 for its profile at Rankwarden's last look.
+    { ...pvp('BIBAZAVR'), accountId: 'q7Xk2mP9vR4sT1wY8zB3cD', profileStatus: 'missing' },
     pvp('Bob'),
     // An old season's copy: never suggested.
     pvp('Bibaold', { seasonId: 41 }),
@@ -161,6 +162,7 @@ describe('GET /search/suggestions', () => {
         gender: 'male',
         faction: 'horde',
         accountId: 'q7Xk2mP9vR4sT1wY8zB3cD',
+        profileStatus: 'missing',
       },
     ]);
 
@@ -168,6 +170,7 @@ describe('GET /search/suggestions', () => {
     expect(fresh).toMatchObject({
       characterName: 'Bibanew',
       className: null,
+      profileStatus: null,
       heroTalents: null,
       accountId: null,
     });

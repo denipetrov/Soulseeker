@@ -12,7 +12,9 @@ import type {
 import type { CharacterStatisticsPayload } from '../../blizzard/schemas/character-statistics.schema.js';
 import type { PvpBracketPayload } from '../../blizzard/schemas/pvp-bracket.schema.js';
 import type { PvpSummaryPayload } from '../../blizzard/schemas/pvp-summary.schema.js';
+import { embellishmentOf } from '../../characters/embellishment.js';
 import type { CharacterSyncInput } from '../../rankwarden/dto/character-sync.dto.js';
+import { pvpTalentIcon } from '../../specs/pvp-talents.js';
 import type { Faction } from '../seasons/pvp-season.types.js';
 import type {
   CorePart,
@@ -98,6 +100,32 @@ function specializationsOf(payload: CharacterSpecializationsPayload): PvpCharact
           : null,
       };
     }),
+  };
+}
+
+/**
+ * The page as served: each PvP talent's icon, and each item's embellishment.
+ * Not cached with the page, which outlives a pass of the talents.
+ */
+export function withGameArt(response: PvpCharacterResponse): PvpCharacterResponse {
+  const { specializations, equipment } = response;
+
+  return {
+    ...response,
+    specializations: specializations && {
+      ...specializations,
+      specializations: specializations.specializations.map((entry) => ({
+        ...entry,
+        pvpTalentSlots: entry.pvpTalentSlots.map((slot) => {
+          const [talent] = pvpTalentsOf([slot]);
+          return { ...slot, iconUrl: talent ? pvpTalentIcon(talent.id, talent.spellId) : null };
+        }),
+      })),
+    },
+    equipment: equipment && {
+      ...equipment,
+      items: equipment.items.map((item) => ({ ...item, embellishment: embellishmentOf(item) })),
+    },
   };
 }
 

@@ -142,6 +142,29 @@ const ENCOUNTERS = {
   ],
 };
 
+const BLIZZARD_EQUIPMENT = '/blizzard/us/profile/wow/character/demon-soul/manongauz/equipment';
+/** Raider.io's gear: a plain helm, and bracers with an embellishment. */
+const GEAR = {
+  item_level_equipped: 291,
+  item_level_total: 291,
+  items: {
+    head: { item_id: 1, item_level: 291, name: 'Helm', bonuses: [13621] },
+    wrist: { item_id: 2, item_level: 291, name: 'Bracers', bonuses: [13621, 8960] },
+  },
+};
+/** The same bracers as Blizzard has them, which names the effect. */
+const EQUIPMENT = {
+  equipped_items: [
+    { item: { id: 1 }, slot: { type: 'HEAD', name: 'Head' }, bonus_list: [13621] },
+    {
+      item: { id: 2 },
+      slot: { type: 'WRIST', name: 'Wrist' },
+      bonus_list: [13621, 8960],
+      spells: [{ spell: { id: 1283697, name: 'Darkmoon Sigil' } }],
+    },
+  ],
+};
+
 const raiderIo = () => app.upstream.requestsTo('/raiderio');
 const blizzard = () => app.upstream.requestsTo('/blizzard');
 const fieldsOf = (request: RecordedRequest | undefined) =>
@@ -247,6 +270,52 @@ beforeEach(async () => {
 });
 
 describe('GET /pve/character', () => {
+  describe('embellishments', () => {
+    const wears = (equipment: { status: number; body: unknown }, items: object = GEAR.items) =>
+      app.upstream.route((request) => {
+        if (request.path === BLIZZARD_EQUIPMENT) return equipment;
+        if (request.path === '/rankwarden/mplus/characters/sync') return { status: 200, body: {} };
+        if (request.path.startsWith('/blizzard')) return { status: 404, body: {} };
+        if (request.path !== '/raiderio/characters/profile') return undefined;
+        const fields = request.query.get('fields')?.split(',') ?? [];
+        return {
+          status: 200,
+          body: Object.assign({ ...BASE }, ...fields.map(answerFor), {
+            gear: { ...GEAR, items },
+          }),
+        };
+      });
+    const equipmentAsked = () => app.upstream.requestsTo(BLIZZARD_EQUIPMENT).length;
+
+    beforeEach(() => app.upstream.reset());
+
+    it('names each from Blizzard, once per page load', async () => {
+      wears({ status: 200, body: EQUIPMENT });
+
+      const { head, wrist } = (await lookup()).body.gear.items;
+      expect(head.embellishment).toBeNull();
+      expect(wrist.embellishment).toEqual({ spellId: 1283697, name: 'Darkmoon Sigil' });
+
+      await lookup();
+      expect(equipmentAsked()).toBe(1);
+    });
+
+    it('asks Blizzard nothing for a character with none', async () => {
+      wears({ status: 200, body: EQUIPMENT }, { head: GEAR.items.head });
+
+      expect((await lookup()).body.gear.items.head.embellishment).toBeNull();
+      expect(equipmentAsked()).toBe(0);
+    });
+
+    it('still marks the piece, unnamed, when Blizzard cannot say', async () => {
+      wears({ status: 404, body: {} });
+
+      const { status, body } = await lookup();
+      expect(status).toBe(200);
+      expect(body.gear.items.wrist.embellishment).toEqual({ spellId: null, name: null });
+    });
+  });
+
   it('builds the whole page in one Raider.io request, then serves it from the cache', async () => {
     const first = await lookup();
 

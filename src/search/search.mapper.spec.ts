@@ -12,6 +12,7 @@ describe('search mapper', () => {
         realmSlug: 'emerald-dream',
         faction: 'ALLIANCE',
         accountId: 'q7Xk2mP9vR4sT1wY8zB3cD',
+        profileStatus: 'ok',
         profile: {
           realmName: 'Emerald Dream',
           class: { id: 6, name: 'Death Knight' },
@@ -37,6 +38,7 @@ describe('search mapper', () => {
       gender: 'female',
       faction: 'alliance',
       accountId: 'q7Xk2mP9vR4sT1wY8zB3cD',
+      profileStatus: 'ok',
     });
   });
 

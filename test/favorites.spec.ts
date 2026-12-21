@@ -151,6 +151,7 @@ beforeAll(async () => {
     pvp('eu', 'kazzak', 'Lesauceboss', {
       characterId: 251718823,
       accountId: 'eVhNLWArAvfVdUrjitUSXJ',
+      profileStatus: 'ok',
       brackets: {
         'shuffle-monk-windwalker': {
           rank: 3120,
@@ -305,6 +306,7 @@ describe('POST /pvp/favorites', () => {
       race: 'Orc',
       raceId: 2,
       lastLoginAt: '2026-12-08T12:18:07.000Z',
+      profileStatus: 'ok',
       brackets: [
         {
           bracket: '2v2',

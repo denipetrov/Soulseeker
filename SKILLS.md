@@ -29,7 +29,10 @@ handbook and `SKILLS.md` §5 and §9 before writing a query.
 - On-demand lookups of single characters from Blizzard and Raider.io, within
   **Soulseeker's own** request budgets.
 - Pushing fresher character data to Rankwarden's sync endpoints.
-- Issuing and checking access tokens: the authorization server and the API guards.
+- Issuing and checking access tokens: the authorization server and the API guards, for
+  anonymous visitors, Battle.net logins and Farseer's server renderer.
+- What a logged-in player owns: their characters (`/me/characters`) and their Looking for
+  group listings and requests, kept in Redis (§7, Looking for group).
 - Its own deployment: Dockerfile, Helm charts for itself and its Redis, scripts, CI.
 
 **Out of scope:**
@@ -93,15 +96,20 @@ of melee and ranged (§7, The spec table).
 | `RedisModule` (global) | `RedisService` (client, `key()`, `ping()`), `SharedFlight` (one load per key across replicas), `CacheService` (`getOrLoad`), `RefreshCooldown` |
 | `CommonModule` (global) | `DependencyHealth`, `BlizzardBudget`, `RaiderIoBudget`, the global `BudgetSpentFilter` |
 | `AuthModule` | the OIDC provider, `SessionController`, global `AccessTokenGuard` then `RateLimitGuard` |
+| `BattleNetModule` | the Battle.net login (`/auth/bnet/*`, `BattleNetOAuthClient`), `/me/characters` (`AccountCharactersService`, `AccountStandings`) |
 | `BlizzardModule` | `ProfileApi` (profile, specializations, PvP, media, statistics, equipment, achievements, raid encounters) |
 | `RaiderIoModule` | `RaiderIoCharacterApi`, `RaiderIoGuildApi`, `RaiderIoMythicPlusApi` (run details, cutoff analysis) |
 | `RankwardenModule` | `RankwardenSyncClient` |
 | `SeasonsModule` | `CurrentSeasons` (PvP and M+ current season per region, 60 s in memory, one read at a time), `PveCatalogue` (raids and M+ seasons, in Redis), `BossIcons` (boss icon URLs, in Redis) |
 | `SearchModule` | `/search/suggestions` |
 | `PvpModule` | every `/pvp/*` route; `PvpSeasonsService`, `BoardEnricher`, `PvpSeasonRewardsService` |
-| `SpecsModule` | `SpecsJob`: Blizzard's classes, specs, races, expansions and PvP tiers, daily; `/classes-and-specs`, `/races`, `/expansions`, `/pvp/tiers` (`PlayableController`) |
+| `SpecsModule` | `SpecsJob`: Blizzard's classes, specs, races, expansions and PvP tiers, daily; `/classes-and-specs`, `/races`, `/expansions`, `/pvp/tiers` (`PlayableController`); `PvpTalentsJob` (PvP talent names and icons, daily); `/items-and-spells` |
+| `GuildLogosModule` | `GuildLogosJob` (small logo copies, daily), `GuildLogos` (their addresses), `/guild-logos/:file` |
+| `SiteValuesModule` | `/site-values` |
 | `PveModule` | every `/pve/*` route; `MplusSeasonResolver`, `GuildRefs`, `MplusSeasonsService`, `MplusRunsService`, `MplusSeasonRewardsService`, `BossIconsJob` (daily boss icon pass) |
-| `CharactersModule` | read-side entities (`src/characters/entities/`) and the shared identity DTO |
+| `CharactersModule` | read-side entities (`src/characters/entities/`), the shared identity DTO and favorite keys; `AccountAlts` (alts of an account), `OtherModePresence` (`hasPvEData`, `hasPvPData`); embellishments and race ids |
+| `LocalizationModule` | `/i18n/names` (`GameNamesService`) |
+| `HiddenModule` | `HiddenList` (read by every route that filters), `/admin/hidden` behind `AdminKeyGuard` |
 | `NewsModule` | `/news/*`; `ForumApi` (Blizzard's forums, one post at a time), `NewsService` |
 | `TwitchModule` | `/twitch/streams`; `TwitchApi` (Helix, app token in Redis), `TwitchStreamsService` |
 | `HealthModule` | `/health`, `/health/ready` |
@@ -216,6 +224,31 @@ replicas at once cost twice the budget and was synced to Rankwarden twice, which
 - **Authorization server.** oidc-provider at `/oidc`. `OIDC_ISSUER` must end in `/oidc`.
   There is one public client, `soulseeker-web`, with `token_endpoint_auth_method: none`
   and grants `urn:soulseeker:grant-type:anonymous` and `refresh_token`.
+- **Server renderer client** (Farseer's SSR), only when `RENDERER_CLIENT_ID` is set (with
+  `RENDERER_CLIENT_SECRET`, at least 32 characters; production config refuses one without
+  the other, or an id equal to `OIDC_CLIENT_ID`):
+  - Confidential, `client_secret_basic`, one grant: `client_credentials`
+    (`features.clientCredentials` is on only then). No redirect URIs, no refresh token.
+  - `api:read` only: `getResourceServerInfo` answers this client a copy of the resource
+    server with `scope: 'api:read'`, so `scope=api:read account` gets `api:read`. A client's
+    own `scope` metadata cannot do it: oidc-provider accepts only OpenID scopes there (it
+    refuses the client as `invalid_client_metadata`).
+  - Its JWT's `sub` is `client:<id>` (`formats.customizers.jwt`, `clientSubject`), not
+    oidc-provider's bare client id. `battleNetIdOf` reads it as no account, so LFG and
+    `/me` treat it as anonymous; `/session` says `anonymous: false`.
+  - The Origin gate lets a `POST` through without an Origin when its HTTP Basic header
+    names this client (`basicClientId`, form-decoded as RFC 6749 says). oidc-provider
+    then checks the secret (401 `invalid_client`). Any other client id without an Origin
+    is still 403.
+  - Not held to `RATE_LIMIT_TOKEN_PER_MINUTE`: that is the anonymous grant's
+    `IssuancePolicy`, which this grant never runs.
+  - `RateLimitGuard` gives its subject `RATE_LIMIT_RENDERER_PER_MINUTE` (3000) and no
+    per-IP limit: every render comes from the few Farseer pods.
+  - Refusals oidc-provider answers: another grant, or `client_credentials` by the browser
+    client, is 400 `invalid_request` "requested grant type is not allowed for this
+    client".
+  - Tests: `test/renderer-client.spec.ts`; `basicClientId` in
+    `src/auth/oidc/issuance-origins.spec.ts`.
 - **Anonymous grant** (`src/auth/oidc/anonymous.grant.ts`):
   - A `resource` other than `OIDC_API_RESOURCE` (exactly) is 400 `invalid_target`
     (RFC 8707). Without one, the token is for the API.
@@ -386,6 +419,7 @@ replicas at once cost twice the budget and was synced to Rankwarden twice, which
   - At most 100 per list, in `searchName` order.
 - **Results.**
   - Mythic+ characters have no hero talents, so `heroTalents` is always null for them.
+  - PvP characters carry `profileStatus` (see Profile status); Mythic+ ones null.
   - PvP characters Rankwarden has not enriched yet answer null for class, spec, race
     and realm name.
   - Faction is lowercased for both.
@@ -622,6 +656,61 @@ Blizzard at runtime, so a class or spec Blizzard adds needs no deploy.
   sub-role) and `test/specs.spec.ts` (a new class accepted by the filters after a pass,
   new races split by faction, one replica asking Blizzard, a failed pass).
 
+### PvP talents, items and spells
+
+- **`PvpTalentsJob`** (`src/specs/pvp-talents.job.ts`): every PvP talent's name in every
+  language and its icon, as one Redis value (`ss:cache:game:pvp-talents:v1`), loaded into
+  memory on each replica (`usePvpTalentData`). Scheduled as `SpecsJob` (`DailyPass`,
+  `SPECS_*`). The index names the talents; a record per talent gives its spell, a media
+  request per spell its icon: ~660 requests, 407 talents, 247 spells, all with an icon.
+  - `iconUrl` is on every `pvpTalents[]` of `/pvp/leaderboard` and `/pvp/cutoffs`, and on
+    each `pvpTalentSlots[]` of `/pvp/character`; null before the first pass. `locale` on the
+    first two names the talents. Names and icons are added as an answer is served, so
+    neither is in the cache or its key.
+- **`GET /items-and-spells?items=&spells=&locale=`** (`src/specs/items-and-spells.*`): up to
+  60 ids together, `{ locale, items, spells, complete }`, each `{ id, name, iconUrl }` in the
+  order asked. One Redis value per id holds every language for `ITEMS_AND_SPELLS_TTL_SECONDS`
+  (14 days). An id Blizzard does not have answers null for both and is kept a day.
+  - At most `ITEMS_AND_SPELLS_LOOKUPS_PER_HOUR` (3000) ids an hour are looked up, over every
+    caller, so it cannot spend the character pages' budget. An id not read (that ceiling, or
+    Blizzard failing) is left out and `complete` is false: ask again later.
+  - **Blizzard lacks many spells**: embellishment effects (1283697) and PvP talent spells
+    (198144) are 404 there. Take those from the fields that carry them.
+- **Embellishments** (`src/characters/embellishment.ts`): bonus id 8960 marks an embellished
+  piece in every language. `/pvp/character` gives each item `embellishment: { spellId, name }
+  | null`, from Blizzard's equipment, in the page's language. `/pve/character` gives it on
+  each gear item, named in English: Raider.io says which piece, and one Blizzard equipment
+  request (only for a character wearing one) says which effect. Both fields are null when
+  Blizzard failed or shows another piece worn; the page never fails for it.
+- **Tests.** `test/items-and-spells.spec.ts`, `src/characters/embellishment.spec.ts`.
+
+### Guild logos
+
+Every guild `logo` (raid and boss boards, favorites, search, and `guild.logo` on the `/pve/guild` summary) is a copy of Raider.io's, at most
+128 px, WebP, served by `GET /guild-logos/<id>.webp`; null when Raider.io's CDN does not have
+it. Until the first pass, and for a logo added since, it is the original address.
+
+- **Why.** On 19 December 2026 the 10,800 guilds had 56 distinct addresses. 40 answered
+  403, 404 or 410, and some of the others were over 2 MB. All the copies take ~160 KB of Redis.
+- **Job.** `GuildLogosJob` (`src/guild-logos/`), a `DailyPass` fingerprinted by the addresses,
+  so a new one is read within the hour. Only `GUILD_LOGO_HOSTS` (and subdomains) are asked,
+  redirects are refused, 10 MB and 4096 × 4096 are the most it reads. 403, 404 and 410 store
+  null; any other failure keeps the last copy and leaves the pass due. Two at a time: the
+  process peaked ~50 MB above its resting size.
+- **Image route.** Public, as an `<img>` sends no token; `immutable` for a year, since the id
+  is the hash of the bytes; `Cross-Origin-Resource-Policy: cross-origin`.
+- **`sharp`** is a native dependency: the lock file must keep its `linuxmusl` build, or the
+  Alpine image fails to start.
+- **Tests.** `test/guild-logos.spec.ts`. The harness sets `GUILD_LOGOS_ENABLED=false`.
+
+### Site values
+
+`GET /site-values` (`src/site-values/`) gives the front end the values it would otherwise copy,
+read from the constants the validation uses: `lfg` (capacities, listing, window and text
+limits, raid sizes, key levels, ratings), `representationRatings` (the snapshot ratings) and
+`mplusArchive` (runs kept per board). Add a value here rather than repeating it in Farseer.
+Not here: the Gladiator row thresholds, which are Farseer's own configuration.
+
 ### Role and sub-role filters
 
 `/pvp/leaderboard`, `/pvp/cutoffs` and `/pve/mplus-leaderboard` take `role` (`tank`,
@@ -690,6 +779,25 @@ beside it, so the front end keys everything on one id (added 2026-11-19).
   leaderboard profile, runs, compositions and `/pve/spec-representation`, which keep
   Rankwarden's stored ids.
 
+### Profile status: `profileStatus`
+
+Rankwarden records on each PvP character (`characters.profileStatus`) how its last read of
+the Blizzard profile went: `ok`; `missing` (Blizzard answered 404: the character was
+deleted, renamed, moved, or has not logged in for a long time); `unparseable` (an answer
+Rankwarden could not read). Null before Rankwarden first asked. The front end marks the
+character when it is not `ok`.
+
+- **Where.** Every live PvP character Soulseeker answers from `characters`:
+  `/pvp/leaderboard` and the `/pvp/cutoffs` character lists (`BoardEnricher`),
+  `/search/suggestions?type=pvp`, `alts` on `/pvp/character`, `/pvp/favorites`, and each
+  character's `pvp` on `/me/characters`. Typed `ProfileStatus` (`character.entity.ts`).
+- **Where not.** Archived PvP rows (the archive keeps no profile); Mythic+ characters, which
+  Rankwarden keeps no such record for (`null` on PvE suggestions); `/pvp/character` itself,
+  which reads Blizzard live and answers 404 for a missing profile.
+- **On real data** (21 December 2026, current seasons): 7,956 of 285,520 characters
+  `missing` (2.8% in us, 2.5% in eu, 5.7% in kr, 8.0% in tw), none `unparseable`, none
+  unchecked.
+
 ### Account links: `accountId` and `alts`
 
 Rankwarden stamps `accountId` on `characters` and `mplus_characters` from the lists
@@ -722,7 +830,7 @@ Battle.net id, so it is shown as is.
 
 ### PvP leaderboard
 
-`GET /pvp/leaderboard?region=&seasonId=&bracket=[&class=&spec=][&role=&subRole=][&page=&pageSize=]`
+`GET /pvp/leaderboard?region=&seasonId=&bracket=[&class=&spec=][&role=&subRole=][&page=&pageSize=][&locale=]`
 (`src/pvp/leaderboard/`). The parameters:
 
 - `bracket` is a family (`2v2`, `3v3`, `rbg`, `shuffle`, `blitz`) or one spec ladder by
@@ -1318,7 +1426,7 @@ kills from Blizzard's `encounters/raids`.
     so it is looked up in `guilds` by `searchNameOf(guildName)`, region and realm slug
     (`guild_search`, also the hidden-guild check). A guild Rankwarden never stored is on
     no board: every figure below is null, with no further read. The summary answers it as
-    `guildId` (the first, if two names fold alike; null when unknown), for the front end
+    `guildId` and `guild.logo` (the first, if two names fold alike; null when unknown), for the front end
     to save the guild as a favorite.
   - **`encounters[].worldRank` / `regionRank`** on the raid-encounters widget: the guild's
     `rank` on the boss's world and region boards at that difficulty, from `bosses`
@@ -1627,6 +1735,10 @@ achievement type and mapper) are in `src/seasons/season-rewards.ts`.
   no Elite set keeps its Gladiator one. Tabards are untouched.
   Mythic+ adds `slug`, `name` (Raider.io's, "MN Season 2"), `label` and `pvpSeasonId`. The mapper picks fields down to the mount, so a new Rankwarden field stays
   out until it is added here. No tier sets: Rankwarden dropped them.
+- **`rank`**, on PvP achievements: `{ key, division: 1 | 2 | null }` or null, read from the
+  English name (`pvpRewardRankOf`): `combatant` … `gladiator`, `legend`, `strategist`,
+  `battle-mender`, and `rank-one-arena`, `rank-one-shuffle`, `rank-one-blitz`,
+  `rank-one-rbg`. Key on it, never on the name.
 - **Labels.** PvP: the season's word on its gear and titles, "Wrathful", from `gear.label`
   (`seasonLabelOf` in the service). Only gear the season *owns* counts: a set earned in two
   seasons is its first season's (20 wore 19's Vindictive sets). Of those labels, the one its
@@ -1773,6 +1885,10 @@ shape, applied to the current Mythic+ season.
 dungeons and cutoffs, plus every affix: `{ seasons, affixes }`. It reads three small
 collections whole, and the season names of the two archives.
 
+- **Two lighter forms.** `?details=none` leaves `cutoffs` and `scoreColors` out of every
+  season (86 KB against 339, no Raider.io request); `GET /pve/mplus-seasons/:season` gives one
+  season in full (32 KB), reading only its own colours, 404 for an unknown one. A page wants the
+  light list plus its one season.
 - **Seasons** come from `mplus_seasons`, newest first (the catalogue's `newestFirst`). Each
   has `slug`, `name`, `shortName`, `expansionId`, `blizzardSeasonId`, and `starts` and
   `ends` per region. A running season's `2030-01-01` end is null, as on `/pve/raids`. The
@@ -1890,7 +2006,9 @@ top hundred guilds, from the `guilds` boards on Rankwarden's `raids` documents.
 
 - **Parameters.** `raidSlug` is required: a catalogue raid, or `current` (as on
   `/pve/bosses`). `region` defaults to `world` (or `us`, `eu`, `kr`, `tw`). `difficulty`
-  defaults to `mythic`. There is no fallback to an easier difficulty.
+  defaults to the hardest with guilds in that region (`mythic` when none has any), as
+  `/pve/bosses` picks it; one named is answered as asked, empty or not. `difficulty` in the
+  answer says which.
 - **Shape.**
   - `{ region, difficulty, raid, updatedAt, guilds }`. `raid` is `{ slug, name, icon,
     encounters }` from the catalogue, laid over the cached board as it is served, so boss
@@ -2250,7 +2368,9 @@ ignored. So the front end translates PvE names by id or slug.
 
 ## 8. Rankwarden sync
 
-`RankwardenSyncClient.pushPvpCharacter` / `pushMplusCharacter`:
+`RankwardenSyncClient.pushPvpCharacter` / `pushMplusCharacter`, and on the same path
+`linkAccountCharacters` (`POST /accounts/characters`, §4) and `setHidden`
+(`POST /hidden`, §7, Hidden players and guilds):
 
 - It validates against the mirrored DTOs, then POSTs to `RANKWARDEN_BASE_URL`.
 - It never throws. It returns `written`, `invalid` (400), `not-tracked` (404), `busy`
@@ -2314,12 +2434,14 @@ make scraping harder.
 
 All variables are validated at start; `npm run config:check` runs the same validation
 without starting. `.env.example` documents each one. Production refuses to start
-without `OIDC_JWKS`, without `OIDC_COOKIE_KEYS`, without `ACCOUNT_LINK_SECRET`, or with
-an `http://` issuer. Endpoint paths are configuration (`BLIZZARD_PATH_*`, `RAIDERIO_PATH_*`) with checked
+without `OIDC_JWKS`, without `OIDC_COOKIE_KEYS`, without `ACCOUNT_LINK_SECRET`, with
+an `http://` issuer, or with only one of `RENDERER_CLIENT_ID` and `RENDERER_CLIENT_SECRET`. Endpoint paths are configuration (`BLIZZARD_PATH_*`, `RAIDERIO_PATH_*`) with checked
 placeholders, as in Rankwarden. The boss icons job reads `BOSS_ICONS_ENABLED` (default
 `true`), `BOSS_ICONS_REFRESH_SECONDS` (86400) and `BOSS_ICONS_RETRY_SECONDS` (3600); the
 spec table job `SPECS_ENABLED`, `SPECS_REFRESH_SECONDS` (86400) and `SPECS_RETRY_SECONDS`
-(3600).
+(3600), which the PvP talents pass shares; the guild logos job `GUILD_LOGOS_ENABLED`,
+`GUILD_LOGOS_REFRESH_SECONDS` (86400), `GUILD_LOGOS_RETRY_SECONDS` (3600) and
+`GUILD_LOGO_HOSTS`. Every production value is in `deploy/helm/soulseeker/env/production.env`.
 
 ## 12. Test suite
 
@@ -2327,7 +2449,8 @@ spec table job `SPECS_ENABLED`, `SPECS_REFRESH_SECONDS` (86400) and `SPECS_RETRY
 - **Integration** (`test/**/*.spec.ts`):
   - `bootTestApp()` boots the real `AppModule` through `configureApp()` against real
     MongoDB and Redis, with every upstream on one local `FakeUpstream` HTTP server
-    (`/blizzard/{region}`, `/raiderio`, `/rankwarden`, `/turnstile`).
+    (`/blizzard/{region}`, `/raiderio`, `/rankwarden`, `/turnstile`, `/forum`, `/twitch`;
+    Battle.net's OAuth at `/bnet`, from `test/support/bnet.ts`).
   - Only the Blizzard token provider is replaced. Retries, budget hooks and key
     redaction run for real.
   - Two boots in one file that share the upstream represent two replicas
@@ -2399,6 +2522,7 @@ Each endpoint has one integration file:
 | --- | --- |
 | `/oidc/*`, `/session`, guards | `test/auth.spec.ts` |
 | Battle.net login, `/me/characters`, account links | `test/bnet-login.spec.ts` |
+| Farseer's server renderer client (`client_credentials`, its rate limit) | `test/renderer-client.spec.ts` |
 | budgets across replicas | `test/budgets.spec.ts` |
 | replicas sharing Redis: `DailyPass`, `SharedFlight` found-nothing, refresh-token reuse, account list, `deleteIf` | `test/multi-pod.spec.ts` |
 | compression | `test/compression.spec.ts` |
@@ -2418,6 +2542,8 @@ Each endpoint has one integration file:
 | `/pve/guild` | `test/guild.spec.ts` |
 | `/pvp/favorites`, `/pve/favorites` | `test/favorites.spec.ts` |
 | Spec table and `SpecsJob`; `/classes-and-specs`, `/races`, `/expansions`, `/pvp/tiers`; hero tree cleanup, expansion corrections | `test/specs.spec.ts`, `src/pvp/specs.spec.ts` |
+| `PvpTalentsJob`, `/items-and-spells`, `/site-values` | `test/items-and-spells.spec.ts` |
+| Guild logos job and `/guild-logos` | `test/guild-logos.spec.ts` |
 | PvE catalogue | `test/pve-catalogue.spec.ts`, `test/season-rollover.spec.ts` (Mythic+ and PvP rollovers, the current raid) |
 | Boss icons job and store | `test/boss-icons.spec.ts`, `src/pve/boss-icons/boss-icons.matcher.spec.ts` |
 | `/pve/raids`, `/pve/raid`, `/pve/bosses` | `test/pve-raids.spec.ts`, `test/pve-raid.spec.ts`, `test/pve-bosses.spec.ts` |
@@ -2480,9 +2606,13 @@ Raider.io quota); **S** marks a write to Rankwarden through its sync endpoint.
 | `/pve/character?region=us&realmSlug=illidan&characterName=Bondd&mplusSeasonScore=season-mn-2` | 200 **U**, `mythicPlusScores` only: no run lists, no `previousMythicScore` |
 | `/pve/guild?region=eu&realmSlug=tarren-mill&guildName=Echo` | 200 **U**, `members` of ranks 0 and 1 only |
 | `/pve/raids` | 200, 32 raids, `ends` null for open raids, one `current`, six `rerelease` |
-| `/pve/raid?raidSlug=current` | 200, `difficulty` `mythic`, ≤ 100 guilds |
+| `/pve/raid?raidSlug=current` | 200, `difficulty` the hardest with guilds, ≤ 100 guilds, `logo`s on `/guild-logos/` or null |
 | `/pve/bosses?raidSlug=current&top=3` | 200, one `difficulty` for the whole answer, ≤ 3 rankings per boss |
 | `/pve/mplus-seasons` | 200, 21 seasons, `affixes` non-empty, `scoreColors` on each |
+| `/pve/mplus-seasons?details=none` | 200, the same seasons without `cutoffs` and `scoreColors` |
+| `/pve/mplus-seasons/season-mn-2` | 200, one season with both |
+| `/items-and-spells?items=275302&locale=de_DE` | 200, a German name and an icon, `complete: true` |
+| `/site-values` | 200, `lfg`, `representationRatings`, `mplusArchive` |
 | `/pve/mplus-leaderboard?region=world&pageSize=5` | 200, `current: true`, scores non-increasing, `isFullyCovered` on each entry |
 | `/pve/mplus-leaderboard?subRole=melee&pageSize=5` | 200, `subRole: 'melee'`, every `profile.specId` a melee spec (81,004 on world) |
 | `/pvp/leaderboard?region=us&seasonId=42&bracket=shuffle&role=healer` | 200, `role: 'healer'`, `cutoff: null`, every entry's `bracket` a healer ladder |
@@ -2535,6 +2665,8 @@ costs real quota (a PvP page is ~14 Blizzard requests). Each S row rotates Rankw
 | `/pve/mplus-runs?season=season-nope` | 404 |
 | `/pve/mplus-runs?season=season-mn-1&dungeon=murder-row` | 404, not run in MN 1 |
 | `/pve/raid?raidSlug=nope` | 404 |
+| `/pve/mplus-seasons/season-nope` | 404 |
+| `/items-and-spells` (no ids, or over 60) | 400 |
 | `/pve/bosses?raidSlug=current&bossSlug=nope` | 404 |
 
 Every 400 body is `{ message: "Invalid <what>", issues: [{ path, message }] }`, and never
@@ -2653,7 +2785,7 @@ Then deploy as §14 says. To prove the NetworkPolicies, start throwaway pods wit
 - Readiness is per replica: each pod reports upstreams only from its own traffic. Check
   every pod; budgets read the same on all of them.
 - Redis: open only to labelled pods in `soulseeker`.
-- Soulseeker `:3001`: refused to everything but the gateway namespace.
+- Soulseeker `:3001`: refused to everything but the gateway and `farseer` namespaces.
 
 ## 14. Deployment
 
@@ -2677,7 +2809,8 @@ Read [deploy/README.md](deploy/README.md) for the full procedure. What an agent 
     - PDB: `minAvailable: 1` whenever at least two replicas run.
     - ConfigMap from `env/production.env`. A credential there fails the render.
     - HTTPRoute for `api.rankwarden.gg`, with `/health/ready` redirected to `/health`.
-    - NetworkPolicy admitting the gateway namespace only.
+    - NetworkPolicy admitting the gateway namespace and `farseer` (its server renderer
+      calls the in-cluster service) only.
   - `redis`:
     - A one-node StatefulSet with AOF on a 1 GiB volume, `volatile-lru` at 512 MB
       (memory limit 768 Mi), raised from 256 MB for LFG listings. Those carry a TTL too,
@@ -2691,7 +2824,15 @@ Read [deploy/README.md](deploy/README.md) for the full procedure. What an agent 
   - one PvP and one PvE character page must show their sync in Rankwarden's log.
 - **Redis by hand.** The Secret is base64: decode it, and never print it. There is no named
   user: authenticate as `default`. A port-forward bypasses the NetworkPolicy.
+- **Before the first deploy**, besides Rankwarden's NetworkPolicies: Soulseeker's Blizzard
+  client must list `https://api.rankwarden.gg/auth/bnet/callback` among its redirect URLs,
+  and after `create-secrets.sh` Farseer's Secret needs the same `RENDERER_CLIENT_SECRET`
+  (deploy/README.md shows the copy without printing it).
 - **Validated in CI**: Helm lint and render with `--namespace soulseeker`, the scripts parse,
-  and `env/production.env` passes `config-check`.
+  and `env/production.env` passes `config-check`. Locally on 21 December 2026 (no cluster):
+  the image builds and `sharp` works in it as the pod runs it (user 1000, read-only root),
+  `config-check` passes inside the image, and both charts lint and render. Without helm on
+  the machine, run it in a container: `docker run --rm -v <repo>/deploy:/deploy -w /deploy
+  alpine/helm:3 lint helm/soulseeker --set image.tag=ci`.
 - **Not yet verified**: HPA scaling (no metrics-server locally), the Gateway and HTTPRoute,
   DigitalOcean storage, GHCR pulls, and the workflows.

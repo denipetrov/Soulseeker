@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { DEFAULT_LOCALE, LOCALES } from '../../../blizzard/blizzard.constants.js';
+import { localeSchema } from '../../../localization/dto/game-names-query.dto.js';
 import { requiredNumber } from '../../../common/pipes/required-number.js';
 
 import { CORE_BRACKETS, SPEC_FAMILIES } from '../../seasons/pvp-season.types.js';
@@ -64,6 +66,11 @@ export const leaderboardQuerySchema = z
       .max(MAX_PAGE_SIZE)
       .default(DEFAULT_PAGE_SIZE)
       .meta({ description: 'Rows per page.' }),
+    locale: localeSchema.default(DEFAULT_LOCALE).meta({
+      description: 'The language of the PvP talents’ names. Defaults to `en_US`.',
+      enum: [...LOCALES],
+      example: 'de_DE',
+    }),
   })
   .transform((query, ctx) => {
     let { bracket, class: cls, spec } = query;
@@ -133,6 +140,7 @@ export const leaderboardQuerySchema = z
       subRole,
       page: query.page,
       pageSize: query.pageSize,
+      locale: query.locale,
     };
   });
 

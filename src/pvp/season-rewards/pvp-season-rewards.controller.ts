@@ -29,6 +29,7 @@ const EXAMPLE: PvpSeasonRewardsResponse = {
       {
         achievementId: 62922,
         name: 'Venomous Gladiator: Midnight Season 2',
+        rank: { key: 'rank-one-arena', division: null },
         reward: 'Character Title: Venomous Gladiator',
         title: 'Venomous Gladiator',
         mount: null,
@@ -37,6 +38,7 @@ const EXAMPLE: PvpSeasonRewardsResponse = {
       {
         achievementId: 62930,
         name: 'Gladiator: Midnight Season 2',
+        rank: { key: 'gladiator', division: null },
         reward: 'Seasonal Character Title: Gladiator',
         title: 'Gladiator',
         mount: {
@@ -51,6 +53,7 @@ const EXAMPLE: PvpSeasonRewardsResponse = {
         achievementId: 62911,
         name: 'Rival II: Midnight Season 2',
         reward: 'Weapon Illusion: Venomous',
+        rank: { key: 'rival', division: 2 },
         title: null,
         mount: null,
         item: { id: 275062, name: 'Illusion: Venomcoil' },

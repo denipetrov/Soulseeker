@@ -8,6 +8,7 @@ import type { MplusCharacterDocument } from '../characters/entities/mplus-charac
 import type { Env } from '../config/env.schema.js';
 import { Collections, Indexes } from '../database/collections.js';
 import { MongoService } from '../database/mongo.service.js';
+import { GuildLogos } from '../guild-logos/guild-logos.store.js';
 import { HiddenList } from '../hidden/hidden-list.service.js';
 import { CacheService } from '../redis/cache.service.js';
 import { CurrentSeasons } from '../seasons/current-seasons.service.js';
@@ -49,6 +50,7 @@ export class SearchService {
     private readonly cache: CacheService,
     private readonly seasons: CurrentSeasons,
     private readonly hidden: HiddenList,
+    private readonly logos: GuildLogos,
     config: ConfigService<Env, true>,
   ) {
     this.cacheTtlSeconds = config.get('SEARCH_CACHE_TTL_SECONDS', { infer: true });
@@ -139,6 +141,8 @@ export class SearchService {
       .limit(SUGGESTION_LIMIT)
       .toArray();
 
-    return docs.map(guildSuggestion);
+    const logoUrl = await this.logos.urls();
+
+    return docs.map((doc) => guildSuggestion(doc, logoUrl));
   }
 }

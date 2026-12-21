@@ -1,4 +1,6 @@
 import type { CharacterRaidEncountersPayload } from '../../blizzard/schemas/character-raid-encounters.schema.js';
+import type { CharacterEquipmentPayload } from '../../blizzard/schemas/character-equipment.schema.js';
+import { embellishmentOf, isEmbellished } from '../../characters/embellishment.js';
 import { raceIdOf } from '../../characters/races.js';
 import { nameKey, shortNameKey } from '../../common/utils/name-key.js';
 import type { RaiderIoRegion } from '../../raiderio/raiderio.constants.js';
@@ -133,6 +135,53 @@ export function fullPartOf(
     ),
   };
 }
+
+/**
+ * The page with each piece's embellishment. Which pieces have one is in
+ * Raider.io's bonus ids; which effect it is comes from `equipped`, the same
+ * gear as Blizzard has it (null when it was not read), matched by item id.
+ */
+export function withEmbellishments(
+  part: FullPart,
+  equipped: CharacterEquipmentPayload | null,
+): FullPart {
+  if (!part.gear) return part;
+
+  return {
+    ...part,
+    gear: {
+      ...part.gear,
+      items: Object.fromEntries(
+        Object.entries(part.gear.items).map(([slot, item]) => {
+          if (!isEmbellished(item.bonuses)) return [slot, { ...item, embellishment: null }];
+
+          // Two rings of one id: the one worn with these bonuses, else any embellished one.
+          const same = (equipped?.equipped_items ?? []).filter(
+            (candidate) => candidate.item.id === item.item_id,
+          );
+          const match =
+            same.find((candidate) => sameBonuses(candidate.bonus_list, item.bonuses)) ??
+            same.find((candidate) => embellishmentOf(candidate));
+
+          return [
+            slot,
+            {
+              ...item,
+              embellishment: (match && embellishmentOf(match)) ?? { spellId: null, name: null },
+            },
+          ];
+        }),
+      ),
+    },
+  };
+}
+
+const sameBonuses = (a: readonly number[] = [], b: readonly number[] = []): boolean =>
+  a.length === b.length && a.every((bonus) => b.includes(bonus));
+
+/** Whether any piece is embellished, so Blizzard is asked which effect it has. */
+export const hasEmbellishment = (part: FullPart): boolean =>
+  Object.values(part.gear?.items ?? {}).some((item) => isEmbellished(item.bonuses));
 
 export function raidPartOf(
   payload: RaiderIoCharacterPayload,

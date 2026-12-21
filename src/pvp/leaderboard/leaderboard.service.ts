@@ -20,7 +20,7 @@ import {
 } from '../seasons/pvp-season.types.js';
 import type { LeaderboardBracket, LeaderboardQuery } from './dto/leaderboard-query.dto.js';
 import { BoardEnricher, ROW_PROJECTION } from './board-enricher.service.js';
-import { archivedEntry } from './leaderboard.mapper.js';
+import { archivedEntry, withTalentArt } from './leaderboard.mapper.js';
 import type { LeaderboardResponse } from './leaderboard.types.js';
 
 /** The flat ratings collection each ladder family lives in. */
@@ -113,7 +113,8 @@ export class LeaderboardService {
       this.cacheTtlSeconds,
     );
 
-    return page!;
+    // Not in the key: a page is cached once for every language.
+    return { ...page!, entries: withTalentArt(page!.entries, query.locale) };
   }
 
   /**

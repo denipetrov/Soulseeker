@@ -1,7 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import type { Filter } from 'mongodb';
 
-import type { CharacterDocument } from '../../characters/entities/character.entity.js';
+import type {
+  CharacterDocument,
+  ProfileStatus,
+} from '../../characters/entities/character.entity.js';
 import {
   mplusCharacterKey,
   type MplusCharacterDocument,
@@ -28,6 +31,13 @@ export interface AccountPvpBracket {
 /** The character's current PvP season, from Rankwarden's `characters`. */
 export interface AccountPvp {
   seasonId: number;
+  /**
+   * Whether Blizzard still has the character's profile, as Rankwarden last
+   * found it: `ok`; `missing` (404: deleted, renamed, moved, or too long
+   * without a login); `unparseable` (Blizzard answered something Rankwarden
+   * cannot read). Null before Rankwarden first asked. Mark the other two.
+   */
+  profileStatus: ProfileStatus | null;
   /** Highest rating first. */
   brackets: AccountPvpBracket[];
 }
@@ -73,7 +83,10 @@ export interface AccountCharacterWithStandings extends AccountCharacter {
   mplus: AccountMplus | null;
 }
 
-type PvpDoc = Pick<CharacterDocument, 'region' | 'characterId' | 'seasonId' | 'brackets'>;
+type PvpDoc = Pick<
+  CharacterDocument,
+  'region' | 'characterId' | 'seasonId' | 'brackets' | 'profileStatus'
+>;
 type MplusDoc = Pick<
   MplusCharacterDocument,
   | 'key'
@@ -99,7 +112,7 @@ export function accountPvpOf(doc: PvpDoc): AccountPvp {
     }))
     .sort((a, b) => b.rating - a.rating || a.bracket.localeCompare(b.bracket));
 
-  return { seasonId: doc.seasonId, brackets };
+  return { seasonId: doc.seasonId, profileStatus: doc.profileStatus ?? null, brackets };
 }
 
 export function accountMplusOf(doc: MplusDoc): AccountMplus {
@@ -187,7 +200,16 @@ export class AccountStandings {
       .collection<CharacterDocument>(Collections.Characters)
       .find(
         { $or: clauses, hidden: { $ne: true } },
-        { projection: { _id: 0, region: 1, characterId: 1, seasonId: 1, brackets: 1 } },
+        {
+          projection: {
+            _id: 0,
+            region: 1,
+            characterId: 1,
+            seasonId: 1,
+            brackets: 1,
+            profileStatus: 1,
+          },
+        },
       )
       .toArray();
 

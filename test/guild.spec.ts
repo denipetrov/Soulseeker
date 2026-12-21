@@ -2,6 +2,7 @@ import type { Db } from 'mongodb';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { RaiderIoBudget } from '../src/common/quota/budgets.js';
+import { GuildLogos } from '../src/guild-logos/guild-logos.store.js';
 import { CacheService } from '../src/redis/cache.service.js';
 import {
   anonymousTokens,
@@ -74,6 +75,7 @@ const KILL = {
 
 /** Echo's id in Rankwarden's `guilds`, which every board is keyed by. */
 const ECHO_ID = 1047044;
+const ECHO_LOGO = 'https://cdn.raiderio.net/images/echo.png';
 const ranked = (guildId: number, rank: number) => ({
   guildId,
   rank,
@@ -147,6 +149,7 @@ beforeAll(async () => {
     id: ECHO_ID,
     name: 'Echo',
     searchName: 'echo',
+    logo: ECHO_LOGO,
     region: 'eu',
     realm: { slug: 'tarren-mill', name: 'Tarren Mill' },
   });
@@ -226,6 +229,7 @@ describe('GET /guild', () => {
         region: 'eu',
         profileUrl: 'https://raider.io/guilds/eu/tarren-mill/Echo',
         lastCrawledAt: '2026-10-26T07:14:48.000Z',
+        logo: ECHO_LOGO,
       },
       raidProgression: { 'tier-mn-1': { summary: '9/9 M', total_bosses: 9 } },
       raidRankings: { 'tier-mn-1': { mythic: { world: 2, region: 1, realm: 1 } } },
@@ -239,6 +243,28 @@ describe('GET /guild', () => {
 
     expect((await guild()).body).toEqual(first.body);
     expect(raiderIo()).toHaveLength(1);
+  });
+
+  it("shows the logo's small copy once there is one, or null, on a cached page too", async () => {
+    await guild();
+    const logos = app.app.get(GuildLogos);
+    const id = 'a'.repeat(32);
+
+    await logos.save({ [ECHO_LOGO]: id });
+    expect((await guild()).body.guild.logo).toBe(`http://localhost:3001/guild-logos/${id}.webp`);
+
+    await logos.save({ [ECHO_LOGO]: null });
+    expect((await guild()).body.guild.logo).toBeNull();
+    expect(raiderIo()).toHaveLength(1);
+  });
+
+  it('answers no id and no logo for a guild Rankwarden never stored', async () => {
+    await db.collection('guilds').updateOne({ id: ECHO_ID }, { $set: { region: 'us' } });
+    try {
+      expect((await guild()).body).toMatchObject({ guildId: null, guild: { logo: null } });
+    } finally {
+      await db.collection('guilds').updateOne({ id: ECHO_ID }, { $set: { region: 'eu' } });
+    }
   });
 
   it('answers the full roster on every call, never cached', async () => {

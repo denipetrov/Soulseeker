@@ -311,6 +311,14 @@ export const envSchema = z.object({
   /** The rated PvP tiers and their rating bands, for `GET /pvp/tiers` (`SpecsJob`). */
   BLIZZARD_PATH_PVP_TIERS: pathTemplate('data/wow/pvp-tier/index', []),
   BLIZZARD_PATH_PVP_TIER: pathTemplate('data/wow/pvp-tier/{pvpTierId}', ['pvpTierId']),
+  /** PvP talents: their names and the spell each grants (`PvpTalentsJob`). */
+  BLIZZARD_PATH_PVP_TALENTS: pathTemplate('data/wow/pvp-talent/index', []),
+  BLIZZARD_PATH_PVP_TALENT: pathTemplate('data/wow/pvp-talent/{pvpTalentId}', ['pvpTalentId']),
+  /** Items and spells by id, for `GET /items-and-spells`; spell icons for PvP talents too. */
+  BLIZZARD_PATH_ITEM: pathTemplate('data/wow/item/{id}', ['id']),
+  BLIZZARD_PATH_ITEM_MEDIA: pathTemplate('data/wow/media/item/{id}', ['id']),
+  BLIZZARD_PATH_SPELL: pathTemplate('data/wow/spell/{id}', ['id']),
+  BLIZZARD_PATH_SPELL_MEDIA: pathTemplate('data/wow/media/spell/{id}', ['id']),
   // Achievements, for the raid bosses' icons (`BossIconsJob`): each boss's icon
   // is its "Mythic: <boss>" achievement's.
   BLIZZARD_PATH_ACHIEVEMENTS: pathTemplate('data/wow/achievement/index', []),
@@ -429,6 +437,18 @@ export const envSchema = z.object({
     }),
   /** Browser origins allowed to call the API and to obtain tokens. */
   CORS_ORIGINS: originCsv,
+  /**
+   * The front end's server renderer (SSR): a confidential client that obtains
+   * `api:read` tokens with `client_credentials` and HTTP Basic. Empty turns it
+   * off. Not a secret; its secret is `RENDERER_CLIENT_SECRET`.
+   */
+  RENDERER_CLIENT_ID: z.string().trim().default(''),
+  /** The renderer client's secret, at least 32 characters. A secret. */
+  RENDERER_CLIENT_SECRET: z
+    .string()
+    .trim()
+    .default('')
+    .refine((key) => key === '' || key.length >= 32, 'must be at least 32 characters, or empty'),
 
   // Battle.net login: the same Blizzard client as the API calls, on its OAuth host.
   /** Battle.net's OAuth host: `/authorize`, `/token` and `/userinfo` (not China's). */
@@ -466,6 +486,12 @@ export const envSchema = z.object({
   RATE_LIMIT_API_PER_MINUTE: positiveInt(120),
   /** API requests per client IP, across every subject behind it. */
   RATE_LIMIT_API_IP_PER_MINUTE: positiveInt(600),
+  /**
+   * API requests of the server renderer's token, which renders every
+   * visitor's first page. It is exempt from the per-IP limit: every render
+   * comes from the few addresses of the front end's pods.
+   */
+  RATE_LIMIT_RENDERER_PER_MINUTE: positiveInt(3000),
 
   // Cache.
   CACHE_DEFAULT_TTL_SECONDS: positiveInt(300),
@@ -582,6 +608,31 @@ export const envSchema = z.object({
   SPECS_REFRESH_SECONDS: positiveInt(86_400),
   SPECS_RETRY_SECONDS: positiveInt(3_600),
   /**
+   * How long an item's or spell's name and icon (`/items-and-spells`) are kept.
+   * Blizzard changes them only with a patch.
+   */
+  ITEMS_AND_SPELLS_TTL_SECONDS: positiveInt(1_209_600),
+  /**
+   * Items and spells `/items-and-spells` may look up on Blizzard in one hour,
+   * across every visitor, at two requests each: those not cached yet. A caller
+   * asking for random ids then cannot spend the budget character pages need.
+   */
+  ITEMS_AND_SPELLS_LOOKUPS_PER_HOUR: positiveInt(3_000),
+  /**
+   * Small copies of the guild logos (`GuildLogosJob`), kept in Redis: one pass
+   * every `GUILD_LOGOS_REFRESH_SECONDS` (a day) across every replica, and as
+   * soon as a guild has a new logo. Each replica looks whether one is due at
+   * start-up and every `GUILD_LOGOS_RETRY_SECONDS` (an hour). Off in tests.
+   */
+  GUILD_LOGOS_ENABLED: flag('true'),
+  GUILD_LOGOS_REFRESH_SECONDS: positiveInt(86_400),
+  GUILD_LOGOS_RETRY_SECONDS: positiveInt(3_600),
+  /** Hosts logos are read from, subdomains included. Comma-separated; anything else is left as it is. */
+  GUILD_LOGO_HOSTS: z
+    .string()
+    .default('raiderio.net')
+    .transform((value) => split(value)),
+  /**
    * How long the translated names (`/i18n/names`) count as fresh. They change
    * only with a patch, and a rebuild costs 8 Blizzard requests.
    */
@@ -673,6 +724,21 @@ const validatedEnvSchema = envSchema.superRefine((env, ctx) => {
       code: 'custom',
       path: ['OIDC_ISSUER'],
       message: 'must end in /oidc, where the authorization server is mounted',
+    });
+  }
+
+  if (Boolean(env.RENDERER_CLIENT_ID) !== Boolean(env.RENDERER_CLIENT_SECRET)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: [env.RENDERER_CLIENT_ID ? 'RENDERER_CLIENT_SECRET' : 'RENDERER_CLIENT_ID'],
+      message: 'RENDERER_CLIENT_ID and RENDERER_CLIENT_SECRET go together',
+    });
+  }
+  if (env.RENDERER_CLIENT_ID && env.RENDERER_CLIENT_ID === env.OIDC_CLIENT_ID) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['RENDERER_CLIENT_ID'],
+      message: 'must differ from OIDC_CLIENT_ID',
     });
   }
 

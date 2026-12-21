@@ -10,6 +10,7 @@ import {
 } from '../leaderboard/board-enricher.service.js';
 import { PvpSeasonsService } from '../seasons/pvp-seasons.service.js';
 import type { Cutoff, PvpSeason, SpecFamily } from '../seasons/pvp-season.types.js';
+import { withTalentArt } from '../leaderboard/leaderboard.mapper.js';
 import { HiddenList } from '../../hidden/hidden-list.service.js';
 import { specsMatching } from '../roles.js';
 import { classIdOf, specIdOf } from '../specs.js';
@@ -171,7 +172,7 @@ export class CutoffsService {
       ...seasonFieldsOf(used),
       cutoff: world ? null : found[0]!.cutoff,
       total: characters.length,
-      characters,
+      characters: withTalentArt(characters, query.locale),
     };
     if (world) {
       response.regionCutoffs = Object.fromEntries(
