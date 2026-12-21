@@ -20,9 +20,9 @@ Every API call needs an OAuth 2.0 access token, which Soulseeker issues itself.
 | --- | --- |
 | Runtime | Node 24, NestJS 12, TypeScript (ESM) |
 | Reads | MongoDB `rankwarden`, as the read-only `rankwarden_backend` user |
-| Writes | Redis (cache, budgets, rate limits, OAuth state, boss icons, guild logos); Rankwarden's two sync endpoints |
-| Upstreams | Blizzard Profile API and Raider.io, **with Soulseeker's own credentials and budget** |
-| Auth | OAuth 2.0 server at `/oidc`; anonymous sessions now, Battle.net login later |
+| Writes | Redis (cache, budgets, rate limits, OAuth state, Looking for group listings, boss icons, guild logos); Rankwarden's sync endpoints (PvP characters, Mythic+ characters, account links, hidden list) |
+| Upstreams | Blizzard (Profile and Game Data APIs, Battle.net login) and Raider.io, **with Soulseeker's own credentials and budget**; Twitch Helix; Blizzard's WoW forums |
+| Auth | OAuth 2.0 server at `/oidc`: anonymous sessions, Battle.net login, and a confidential client for Farseer's server renderer |
 | Hosting | DigitalOcean Kubernetes, namespace `soulseeker`, 2–6 replicas behind the Gateway API, public at `api.rankwarden.gg` |
 
 ## Documentation
@@ -109,12 +109,14 @@ Outside production, **http://localhost:3001/docs** documents every route.
    upstream request is charged to Soulseeker's budget first. When the budget is spent, a
    cached copy is served (`"stale": true`), or the answer is 503 with `Retry-After`.
 6. Fresh character data goes to Rankwarden (`POST /characters/sync`,
-   `POST /mplus/characters/sync`).
+   `POST /mplus/characters/sync`); a Battle.net login's character list goes to
+   `POST /accounts/characters`.
 
 ## Endpoints
 
-All need a token except health, `/oidc` and the Battle.net login redirects
-(`/auth/bnet/*`). Full parameters and responses are in the
+All need a token except health, `/oidc`, the Battle.net login redirects
+(`/auth/bnet/*`) and the guild logo images (`/guild-logos/*`). The two `/admin/*` routes
+take `X-Admin-Key` instead of a token. Full parameters and responses are in the
 [handbook](https://claude.ai/artifact/NinpdHpweHpZmjF6N5kmxv).
 
 **Platform**
@@ -254,6 +256,7 @@ and Blizzard's others.
 | `npm run test:int` | Integration tests, `test/**/*.spec.ts`: the real app on real MongoDB and Redis, with fake upstreams | `npm run db:up` (and a MongoDB) |
 | `npm run test:all` | Both | |
 | `npm run typecheck` / `npm run lint` | TypeScript and ESLint | |
+| `npm run config:check` | The configuration check, without starting the app | |
 
 Tests use only `soulseeker_test_*` databases and `sstest_*` Redis keys, and every
 upstream points at a local fake, so they never touch your data or spend real quota.
@@ -266,7 +269,7 @@ two Helm releases: `redis` and `soulseeker` (with an autoscaler, 2–6 replicas)
 ```bash
 git tag v0.1.0 && git push --tags          # publishes the image
 # then run the Deploy workflow, or by hand:
-bash deploy/scripts/create-secrets.sh      # with BLIZZARD_*, RAIDER_IO_API_KEY, GHCR_* set
+bash deploy/scripts/create-secrets.sh      # with BLIZZARD_*, RAIDER_IO_API_KEY, TWITCH_*, GHCR_* set
 bash deploy/scripts/deploy.sh v0.1.0
 ```
 
@@ -287,6 +290,7 @@ src/
                               bnet/: Battle.net login and /me/*
   blizzard/  raiderio/        upstream clients and their response schemas
   rankwarden/                 sync client and mirrored request schemas
+  characters/                 shared character pieces: read-side entities, alts, favorite keys, embellishments
   seasons/                    current seasons, raid and Mythic+ catalogue
   search/                     /search/suggestions
   guild-logos/                GuildLogosJob: small copies of the guild logos, daily; /guild-logos

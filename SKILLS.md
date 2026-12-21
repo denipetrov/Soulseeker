@@ -29,7 +29,10 @@ handbook and `SKILLS.md` §5 and §9 before writing a query.
 - On-demand lookups of single characters from Blizzard and Raider.io, within
   **Soulseeker's own** request budgets.
 - Pushing fresher character data to Rankwarden's sync endpoints.
-- Issuing and checking access tokens: the authorization server and the API guards.
+- Issuing and checking access tokens: the authorization server and the API guards, for
+  anonymous visitors, Battle.net logins and Farseer's server renderer.
+- What a logged-in player owns: their characters (`/me/characters`) and their Looking for
+  group listings and requests, kept in Redis (§7, Looking for group).
 - Its own deployment: Dockerfile, Helm charts for itself and its Redis, scripts, CI.
 
 **Out of scope:**
@@ -93,6 +96,7 @@ of melee and ranged (§7, The spec table).
 | `RedisModule` (global) | `RedisService` (client, `key()`, `ping()`), `SharedFlight` (one load per key across replicas), `CacheService` (`getOrLoad`), `RefreshCooldown` |
 | `CommonModule` (global) | `DependencyHealth`, `BlizzardBudget`, `RaiderIoBudget`, the global `BudgetSpentFilter` |
 | `AuthModule` | the OIDC provider, `SessionController`, global `AccessTokenGuard` then `RateLimitGuard` |
+| `BattleNetModule` | the Battle.net login (`/auth/bnet/*`, `BattleNetOAuthClient`), `/me/characters` (`AccountCharactersService`, `AccountStandings`) |
 | `BlizzardModule` | `ProfileApi` (profile, specializations, PvP, media, statistics, equipment, achievements, raid encounters) |
 | `RaiderIoModule` | `RaiderIoCharacterApi`, `RaiderIoGuildApi`, `RaiderIoMythicPlusApi` (run details, cutoff analysis) |
 | `RankwardenModule` | `RankwardenSyncClient` |
@@ -103,7 +107,9 @@ of melee and ranged (§7, The spec table).
 | `GuildLogosModule` | `GuildLogosJob` (small logo copies, daily), `GuildLogos` (their addresses), `/guild-logos/:file` |
 | `SiteValuesModule` | `/site-values` |
 | `PveModule` | every `/pve/*` route; `MplusSeasonResolver`, `GuildRefs`, `MplusSeasonsService`, `MplusRunsService`, `MplusSeasonRewardsService`, `BossIconsJob` (daily boss icon pass) |
-| `CharactersModule` | read-side entities (`src/characters/entities/`) and the shared identity DTO |
+| `CharactersModule` | read-side entities (`src/characters/entities/`), the shared identity DTO and favorite keys; `AccountAlts` (alts of an account), `OtherModePresence` (`hasPvEData`, `hasPvPData`); embellishments and race ids |
+| `LocalizationModule` | `/i18n/names` (`GameNamesService`) |
+| `HiddenModule` | `HiddenList` (read by every route that filters), `/admin/hidden` behind `AdminKeyGuard` |
 | `NewsModule` | `/news/*`; `ForumApi` (Blizzard's forums, one post at a time), `NewsService` |
 | `TwitchModule` | `/twitch/streams`; `TwitchApi` (Helix, app token in Redis), `TwitchStreamsService` |
 | `HealthModule` | `/health`, `/health/ready` |
@@ -2362,7 +2368,9 @@ ignored. So the front end translates PvE names by id or slug.
 
 ## 8. Rankwarden sync
 
-`RankwardenSyncClient.pushPvpCharacter` / `pushMplusCharacter`:
+`RankwardenSyncClient.pushPvpCharacter` / `pushMplusCharacter`, and on the same path
+`linkAccountCharacters` (`POST /accounts/characters`, §4) and `setHidden`
+(`POST /hidden`, §7, Hidden players and guilds):
 
 - It validates against the mirrored DTOs, then POSTs to `RANKWARDEN_BASE_URL`.
 - It never throws. It returns `written`, `invalid` (400), `not-tracked` (404), `busy`
@@ -2426,12 +2434,14 @@ make scraping harder.
 
 All variables are validated at start; `npm run config:check` runs the same validation
 without starting. `.env.example` documents each one. Production refuses to start
-without `OIDC_JWKS`, without `OIDC_COOKIE_KEYS`, without `ACCOUNT_LINK_SECRET`, or with
-an `http://` issuer. Endpoint paths are configuration (`BLIZZARD_PATH_*`, `RAIDERIO_PATH_*`) with checked
+without `OIDC_JWKS`, without `OIDC_COOKIE_KEYS`, without `ACCOUNT_LINK_SECRET`, with
+an `http://` issuer, or with only one of `RENDERER_CLIENT_ID` and `RENDERER_CLIENT_SECRET`. Endpoint paths are configuration (`BLIZZARD_PATH_*`, `RAIDERIO_PATH_*`) with checked
 placeholders, as in Rankwarden. The boss icons job reads `BOSS_ICONS_ENABLED` (default
 `true`), `BOSS_ICONS_REFRESH_SECONDS` (86400) and `BOSS_ICONS_RETRY_SECONDS` (3600); the
 spec table job `SPECS_ENABLED`, `SPECS_REFRESH_SECONDS` (86400) and `SPECS_RETRY_SECONDS`
-(3600).
+(3600), which the PvP talents pass shares; the guild logos job `GUILD_LOGOS_ENABLED`,
+`GUILD_LOGOS_REFRESH_SECONDS` (86400), `GUILD_LOGOS_RETRY_SECONDS` (3600) and
+`GUILD_LOGO_HOSTS`. Every production value is in `deploy/helm/soulseeker/env/production.env`.
 
 ## 12. Test suite
 
@@ -2439,7 +2449,8 @@ spec table job `SPECS_ENABLED`, `SPECS_REFRESH_SECONDS` (86400) and `SPECS_RETRY
 - **Integration** (`test/**/*.spec.ts`):
   - `bootTestApp()` boots the real `AppModule` through `configureApp()` against real
     MongoDB and Redis, with every upstream on one local `FakeUpstream` HTTP server
-    (`/blizzard/{region}`, `/raiderio`, `/rankwarden`, `/turnstile`).
+    (`/blizzard/{region}`, `/raiderio`, `/rankwarden`, `/turnstile`, `/forum`, `/twitch`;
+    Battle.net's OAuth at `/bnet`, from `test/support/bnet.ts`).
   - Only the Blizzard token provider is replaced. Retries, budget hooks and key
     redaction run for real.
   - Two boots in one file that share the upstream represent two replicas
@@ -2774,7 +2785,7 @@ Then deploy as §14 says. To prove the NetworkPolicies, start throwaway pods wit
 - Readiness is per replica: each pod reports upstreams only from its own traffic. Check
   every pod; budgets read the same on all of them.
 - Redis: open only to labelled pods in `soulseeker`.
-- Soulseeker `:3001`: refused to everything but the gateway namespace.
+- Soulseeker `:3001`: refused to everything but the gateway and `farseer` namespaces.
 
 ## 14. Deployment
 
@@ -2798,7 +2809,8 @@ Read [deploy/README.md](deploy/README.md) for the full procedure. What an agent 
     - PDB: `minAvailable: 1` whenever at least two replicas run.
     - ConfigMap from `env/production.env`. A credential there fails the render.
     - HTTPRoute for `api.rankwarden.gg`, with `/health/ready` redirected to `/health`.
-    - NetworkPolicy admitting the gateway namespace only.
+    - NetworkPolicy admitting the gateway namespace and `farseer` (its server renderer
+      calls the in-cluster service) only.
   - `redis`:
     - A one-node StatefulSet with AOF on a 1 GiB volume, `volatile-lru` at 512 MB
       (memory limit 768 Mi), raised from 256 MB for LFG listings. Those carry a TTL too,
@@ -2812,7 +2824,15 @@ Read [deploy/README.md](deploy/README.md) for the full procedure. What an agent 
   - one PvP and one PvE character page must show their sync in Rankwarden's log.
 - **Redis by hand.** The Secret is base64: decode it, and never print it. There is no named
   user: authenticate as `default`. A port-forward bypasses the NetworkPolicy.
+- **Before the first deploy**, besides Rankwarden's NetworkPolicies: Soulseeker's Blizzard
+  client must list `https://api.rankwarden.gg/auth/bnet/callback` among its redirect URLs,
+  and after `create-secrets.sh` Farseer's Secret needs the same `RENDERER_CLIENT_SECRET`
+  (deploy/README.md shows the copy without printing it).
 - **Validated in CI**: Helm lint and render with `--namespace soulseeker`, the scripts parse,
-  and `env/production.env` passes `config-check`.
+  and `env/production.env` passes `config-check`. Locally on 21 December 2026 (no cluster):
+  the image builds and `sharp` works in it as the pod runs it (user 1000, read-only root),
+  `config-check` passes inside the image, and both charts lint and render. Without helm on
+  the machine, run it in a container: `docker run --rm -v <repo>/deploy:/deploy -w /deploy
+  alpine/helm:3 lint helm/soulseeker --set image.tag=ci`.
 - **Not yet verified**: HPA scaling (no metrics-server locally), the Gateway and HTTPRoute,
   DigitalOcean storage, GHCR pulls, and the workflows.
