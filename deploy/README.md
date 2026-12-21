@@ -32,7 +32,8 @@ Rankwarden. It uses two Helm releases, deployed in this order by `scripts/deploy
    `env/production.env`. Check it after the first deploy (see "Checking it" below).
 4. Check `env/production.env`: `OIDC_ISSUER`, `OIDC_API_RESOURCE` and `CORS_ORIGINS`
    must match the real hostnames.
-5. **metrics-server runs** in the cluster, for the HPA. DigitalOcean Kubernetes has it.
+5. **metrics-server runs** in the cluster, for the HPA. DigitalOcean Kubernetes does not
+   ship it; Rankwarden's `provision-digitalocean.sh` installs it.
    Without it the HPA shows `cpu: <unknown>` and holds `minReplicas`; nothing breaks,
    but nothing scales either.
 
