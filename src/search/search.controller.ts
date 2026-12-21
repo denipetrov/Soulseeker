@@ -36,6 +36,8 @@ const EXAMPLE: SuggestionsResponse = {
       gender: 'male',
       faction: 'alliance',
       accountId: null,
+      // Always null on a PvE search.
+      profileStatus: null,
     },
   ],
   guilds: [

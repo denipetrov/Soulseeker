@@ -470,7 +470,11 @@ describe('GET /pvp/character', () => {
         .updateOne({ characterId: 203724421 }, { $set: { accountId: ACCOUNT } });
       await db.collection('characters').insertMany([
         alt('us', 1001, 'Healbot'),
-        alt('eu', 1001, 'Euroalt', { brackets: { '3v3': standing(2700, 50) }, profile: undefined }),
+        alt('eu', 1001, 'Euroalt', {
+          brackets: { '3v3': standing(2700, 50) },
+          profile: undefined,
+          profileStatus: 'missing',
+        }),
         // A past season, another account, a hidden player: none of them.
         alt('us', 1002, 'Oldalt', { seasonId: 41 }),
         alt('us', 1003, 'Stranger', { accountId: 'zzzzzzzzzzzzzzzzzzzzzz' }),
@@ -508,6 +512,8 @@ describe('GET /pvp/character', () => {
         race: null,
         raceId: null,
         lastLoginAt: null,
+        // Blizzard answered 404 for it at Rankwarden's last look: the front end marks it.
+        profileStatus: 'missing',
         brackets: [expect.objectContaining({ bracket: '3v3', family: '3v3', rating: 2700 })],
       });
       // Every ladder by family, best first within one; a 0 rating is no ladder.
@@ -531,6 +537,7 @@ describe('GET /pvp/character', () => {
         race: 'Troll',
         raceId: 8,
         lastLoginAt: '2026-12-08T20:00:00.000Z',
+        profileStatus: null,
         brackets: [
           {
             bracket: '2v2',

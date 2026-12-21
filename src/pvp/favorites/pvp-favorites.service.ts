@@ -25,6 +25,7 @@ const PROJECTION = {
   brackets: 1,
   accountId: 1,
   updatedAt: 1,
+  profileStatus: 1,
   'profile.class': 1,
   'profile.spec': 1,
   'profile.heroTalentTree': 1,

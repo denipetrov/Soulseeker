@@ -139,6 +139,7 @@ const EXAMPLE: PvpCharacterResponse = {
       race: 'Troll',
       raceId: 8,
       lastLoginAt: '2026-10-20T22:14:00.000Z',
+      profileStatus: 'ok',
       brackets: [
         {
           bracket: '2v2',
@@ -203,6 +204,7 @@ const EXAMPLE: PvpCharacterResponse = {
       race: 'Troll',
       raceId: 8,
       lastLoginAt: '2026-10-18T19:02:00.000Z',
+      profileStatus: 'missing',
       brackets: [
         {
           bracket: '2v2',

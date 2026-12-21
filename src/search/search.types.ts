@@ -1,3 +1,4 @@
+import type { ProfileStatus } from '../characters/entities/character.entity.js';
 import type { SearchType } from './dto/suggestions-query.dto.js';
 
 /**
@@ -34,6 +35,14 @@ export interface CharacterSuggestion {
    * account's characters. Null when linked to none.
    */
   accountId: string | null;
+  /**
+   * Whether Blizzard still has the character's profile, as Rankwarden last
+   * found it: `ok`; `missing` (404: deleted, renamed, moved, or too long
+   * without a login); `unparseable` (Blizzard answered something Rankwarden
+   * cannot read). Null before Rankwarden first asked, and always for
+   * Mythic+ characters, of which Rankwarden keeps no such record. Mark the other two.
+   */
+  profileStatus: ProfileStatus | null;
 }
 
 export interface GuildSuggestion {

@@ -18,6 +18,7 @@ export const PVP_CHARACTER_PROJECTION = {
   'profile.race': 1,
   'profile.gender': 1,
   accountId: 1,
+  profileStatus: 1,
 } as const;
 
 export const MPLUS_CHARACTER_PROJECTION = {
@@ -60,7 +61,7 @@ function gender(value: string | null | undefined): 'male' | 'female' | null {
 export function pvpCharacterSuggestion(
   doc: Pick<
     CharacterDocument,
-    'characterName' | 'region' | 'realmSlug' | 'faction' | 'profile' | 'accountId'
+    'characterName' | 'region' | 'realmSlug' | 'faction' | 'profile' | 'accountId' | 'profileStatus'
   >,
 ): CharacterSuggestion {
   const profile = doc.profile;
@@ -81,6 +82,7 @@ export function pvpCharacterSuggestion(
     gender: gender(profile?.gender),
     faction: faction(doc.faction),
     accountId: doc.accountId ?? null,
+    profileStatus: doc.profileStatus ?? null,
   };
 }
 
@@ -107,6 +109,7 @@ export function mplusCharacterSuggestion(
     gender: null,
     faction: faction(doc.faction),
     accountId: doc.accountId ?? null,
+    profileStatus: null,
   };
 }
 

@@ -413,6 +413,7 @@ replicas at once cost twice the budget and was synced to Rankwarden twice, which
   - At most 100 per list, in `searchName` order.
 - **Results.**
   - Mythic+ characters have no hero talents, so `heroTalents` is always null for them.
+  - PvP characters carry `profileStatus` (see Profile status); Mythic+ ones null.
   - PvP characters Rankwarden has not enriched yet answer null for class, spec, race
     and realm name.
   - Faction is lowercased for both.
@@ -771,6 +772,25 @@ beside it, so the front end keys everything on one id (added 2026-11-19).
 - **Already there:** `/pvp/character` (Blizzard's `{ id, name }` objects), and the M+
   leaderboard profile, runs, compositions and `/pve/spec-representation`, which keep
   Rankwarden's stored ids.
+
+### Profile status: `profileStatus`
+
+Rankwarden records on each PvP character (`characters.profileStatus`) how its last read of
+the Blizzard profile went: `ok`; `missing` (Blizzard answered 404: the character was
+deleted, renamed, moved, or has not logged in for a long time); `unparseable` (an answer
+Rankwarden could not read). Null before Rankwarden first asked. The front end marks the
+character when it is not `ok`.
+
+- **Where.** Every live PvP character Soulseeker answers from `characters`:
+  `/pvp/leaderboard` and the `/pvp/cutoffs` character lists (`BoardEnricher`),
+  `/search/suggestions?type=pvp`, `alts` on `/pvp/character`, `/pvp/favorites`, and each
+  character's `pvp` on `/me/characters`. Typed `ProfileStatus` (`character.entity.ts`).
+- **Where not.** Archived PvP rows (the archive keeps no profile); Mythic+ characters, which
+  Rankwarden keeps no such record for (`null` on PvE suggestions); `/pvp/character` itself,
+  which reads Blizzard live and answers 404 for a missing profile.
+- **On real data** (21 December 2026, current seasons): 7,956 of 285,520 characters
+  `missing` (2.8% in us, 2.5% in eu, 5.7% in kr, 8.0% in tw), none `unparseable`, none
+  unchecked.
 
 ### Account links: `accountId` and `alts`
 

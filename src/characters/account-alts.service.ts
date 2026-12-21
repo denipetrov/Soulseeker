@@ -7,7 +7,7 @@ import { HiddenList } from '../hidden/hidden-list.service.js';
 import { classIdOf, specIdOf } from '../pvp/specs.js';
 import { slugOf } from '../pvp/leaderboard/leaderboard.mapper.js';
 import { CurrentSeasons } from '../seasons/current-seasons.service.js';
-import type { CharacterDocument } from './entities/character.entity.js';
+import type { CharacterDocument, ProfileStatus } from './entities/character.entity.js';
 import {
   mplusCharacterKey,
   type DungeonRun,
@@ -74,6 +74,13 @@ export interface PvpAlt {
   /** When Blizzard last saw the character logged in. */
   lastLoginAt: string | null;
   /**
+   * Whether Blizzard still has the character's profile, as Rankwarden last
+   * found it: `ok`; `missing` (404: deleted, renamed, moved, or too long
+   * without a login); `unparseable` (Blizzard answered something Rankwarden
+   * cannot read). Null before Rankwarden first asked. Mark the other two.
+   */
+  profileStatus: ProfileStatus | null;
+  /**
    * Every ladder the character is on this season, by family (2v2, 3v3, RBG,
    * Solo Shuffle, Blitz), highest rating first within one.
    */
@@ -103,7 +110,14 @@ export interface MplusAlt {
 
 type PvpAltDoc = Pick<
   CharacterDocument,
-  'region' | 'characterId' | 'characterName' | 'realmSlug' | 'faction' | 'brackets' | 'profile'
+  | 'region'
+  | 'characterId'
+  | 'characterName'
+  | 'realmSlug'
+  | 'faction'
+  | 'brackets'
+  | 'profile'
+  | 'profileStatus'
 >;
 type MplusAltDoc = Pick<
   MplusCharacterDocument,
@@ -183,6 +197,7 @@ export function pvpAltOf(doc: PvpAltDoc, current: boolean): PvpAlt {
     race: profile?.race?.name ?? null,
     raceId: profile?.race?.id ?? null,
     lastLoginAt: isoOrNull(profile?.lastLoginAt),
+    profileStatus: doc.profileStatus ?? null,
     brackets,
   };
 }
@@ -250,6 +265,7 @@ export class AccountAlts {
             realmSlug: 1,
             faction: 1,
             brackets: 1,
+            profileStatus: 1,
             'profile.class': 1,
             'profile.spec': 1,
             'profile.heroTalentTree': 1,

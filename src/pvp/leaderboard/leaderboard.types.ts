@@ -1,3 +1,4 @@
+import type { ProfileStatus } from '../../characters/entities/character.entity.js';
 import type { Region } from '../../blizzard/blizzard.constants.js';
 import type { Cutoff } from '../seasons/pvp-season.types.js';
 import type { PvpBoard } from '../world.js';
@@ -53,7 +54,13 @@ export interface LeaderboardEntry {
   /** Blizzard's id for that tree. */
   heroTalentId?: number | null;
   level?: number | null;
-  profileStatus?: string | null;
+  /**
+   * Whether Blizzard still has the character's profile, as Rankwarden last
+   * found it: `ok`; `missing` (404: deleted, renamed, moved, or too long
+   * without a login); `unparseable` (Blizzard answered something Rankwarden
+   * cannot read). Null before Rankwarden first asked. Mark the other two.
+   */
+  profileStatus?: ProfileStatus | null;
   race?: string | null;
   /** Blizzard's race id. */
   raceId?: number | null;
