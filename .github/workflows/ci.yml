@@ -7,6 +7,8 @@ on:
   pull_request:
   push:
     branches: [main, develop]
+  # Called by release.yml, so no image is published from a tag that fails it.
+  workflow_call:
 
 permissions:
   contents: read

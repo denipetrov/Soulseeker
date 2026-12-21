@@ -24,9 +24,12 @@ Rankwarden. It uses two Helm releases, deployed in this order by `scripts/deploy
    - an application at dev.twitch.tv (client id and secret), for the live streams widget.
 
    Never reuse Rankwarden's: the point is that the two do not share a quota.
-3. **A Gateway exists**, with a listener for `api.rankwarden.gg`. Set
-   `httpRoute.parentRefs` and `networkPolicy.allowedNamespaces` in `values.yaml` to
-   your Gateway and the namespace its data plane runs in.
+3. **The Gateway exists**: Rankwarden's `deploy/scripts/install-gateway.sh` installs Envoy
+   Gateway and the Gateway `public` in namespace `gateway` (listener `https`), which
+   `httpRoute.parentRefs` and `networkPolicy.allowedNamespaces` already name. See "Public
+   entry" in Rankwarden's `deploy/README.md`. Visitors come through Cloudflare, so the
+   client address is two hops back in `X-Forwarded-For`: `TRUST_PROXY_HOPS=2` in
+   `env/production.env`. Check it after the first deploy (see "Checking it" below).
 4. Check `env/production.env`: `OIDC_ISSUER`, `OIDC_API_RESOURCE` and `CORS_ORIGINS`
    must match the real hostnames.
 5. **metrics-server runs** in the cluster, for the HPA. DigitalOcean Kubernetes has it.
@@ -106,6 +109,10 @@ bash deploy/scripts/deploy.sh v0.1.0
 kubectl -n soulseeker port-forward deploy/soulseeker 3001:3001
 curl localhost:3001/health/ready     # 200 ok/degraded; 503 = MongoDB or Redis unreachable
 ```
+
+Through the public entry, a request from your own machine must be counted under your own
+address, not Cloudflare's: with `LOG_LEVEL=debug` for a moment, or by hitting the per-IP
+limit from two networks. If it is Cloudflare's, `TRUST_PROXY_HOPS` is one too low.
 
 Logs reach Grafana through Rankwarden's log collector, which follows every namespace
 (`{namespace="soulseeker", app="soulseeker"}`).
