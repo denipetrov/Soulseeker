@@ -5,6 +5,7 @@ import { RunLogger, withRunId } from '@denipetrov/spirit-link/logging';
 import { afterResponse } from '../../common/logging/after-response.js';
 import { RunKind } from '../../common/logging/run-kind.js';
 import { upstreamFailure } from '../../common/quota/budget-spent.exception.js';
+import { LoadGate } from '../../common/quota/load-gate.js';
 import { describeError } from '../../common/utils/errors.js';
 import { AccountAlts, type PvpAlt } from '../../characters/account-alts.service.js';
 import { OtherModePresence } from '../../characters/other-mode.service.js';
@@ -19,24 +20,37 @@ import { CacheService } from '../../redis/cache.service.js';
 import { SharedFlight, type Flight } from '../../redis/shared-flight.service.js';
 import { RefreshCooldown } from '../../redis/refresh-cooldown.service.js';
 import { CharacterLoader, type CharacterRef } from './character.loader.js';
-import { responseOf, syncPayloadOf, withGameArt } from './character.mapper.js';
-import type { CorePart, LocalizedPart, PvpCharacterResponse } from './character.types.js';
+import { coreOf, responseOf, syncPayloadOf, withGameArt } from './character.mapper.js';
+import type {
+  LastingPart,
+  LocalizedPart,
+  PvpCharacterResponse,
+  RatingsPart,
+} from './character.types.js';
 import type { CharacterQuery } from './dto/character-query.dto.js';
 
 /**
  * PvP character pages, from Blizzard through Redis.
  *
- * A page is cached in two parts, so a second language costs 3 requests rather
- * than all ~13:
+ * A page is cached in three parts, each fetched only when it is due, so a
+ * second language costs 3 requests and a refresh within a day 2 + ladders,
+ * rather than all ~10:
  *
- * - `pvp:character:<region>:<realm>:<name>:core` — ratings, stats, render URLs
- *   and the PvP history, the same in every language;
- * - `…:<name>:locale:<locale>` — profile, talents and equipment.
+ * - `pvp:character:<region>:<realm>:<name>:ratings` — ratings and stats, fresh
+ *   for `PVP_CHARACTER_CACHE_TTL_SECONDS`;
+ * - `…:<name>:lasting` — render URLs, highest ratings and the PvP history,
+ *   fresh for `PVP_CHARACTER_LASTING_TTL_SECONDS`;
+ * - `…:<name>:locale:<locale>` — profile, talents and equipment, fresh for
+ *   `PVP_CHARACTER_CACHE_TTL_SECONDS`.
  *
- * Each part is fresh for `PVP_CHARACTER_CACHE_TTL_SECONDS` and kept in Redis
- * for `PVP_CHARACTER_STALE_SECONDS` more, so when the budget is spent an
- * expired page is still served, marked `stale`. Freshness is the part's own
- * `fetchedAt`, not the Redis TTL.
+ * Each is kept in Redis for `PVP_CHARACTER_STALE_SECONDS` past its freshness,
+ * so when the budget is spent an expired page is still served, marked `stale`.
+ * Freshness is the part's own `fetchedAt`, not the Redis TTL. `…:<name>:core`,
+ * the ratings and lasting parts as one before they were split, is still read
+ * in place of either until those keys expire (30 h after the release).
+ *
+ * A character Blizzard answers 404 for is remembered (`…:<name>:missing`) for
+ * `PVP_CHARACTER_MISSING_SECONDS` and answered 404 without asking again.
  *
  * Every time the core part is fetched fresh, the ratings and profile are
  * pushed to Rankwarden before the answer is completed: one attempt, briefly
@@ -49,8 +63,13 @@ export class PvpCharacterService {
   private readonly logger = new RunLogger(PvpCharacterService.name);
   private readonly ttlMs: number;
   private readonly keepSeconds: number;
+  private readonly lastingTtlMs: number;
+  private readonly lastingKeepSeconds: number;
+  private readonly missingSeconds: number;
   private readonly cooldownSeconds: number;
   private readonly inlineSyncTimeoutMs: number;
+  /** Uncached pages this replica loads from Blizzard at once. */
+  private readonly loads: LoadGate;
 
   constructor(
     private readonly loader: CharacterLoader,
@@ -66,9 +85,19 @@ export class PvpCharacterService {
   ) {
     const ttlSeconds = config.get('PVP_CHARACTER_CACHE_TTL_SECONDS', { infer: true });
     this.ttlMs = ttlSeconds * 1000;
-    this.keepSeconds = ttlSeconds + config.get('PVP_CHARACTER_STALE_SECONDS', { infer: true });
+    const staleSeconds = config.get('PVP_CHARACTER_STALE_SECONDS', { infer: true });
+    this.keepSeconds = ttlSeconds + staleSeconds;
+    const lastingSeconds = config.get('PVP_CHARACTER_LASTING_TTL_SECONDS', { infer: true });
+    this.lastingTtlMs = lastingSeconds * 1000;
+    this.lastingKeepSeconds = lastingSeconds + staleSeconds;
+    this.missingSeconds = config.get('PVP_CHARACTER_MISSING_SECONDS', { infer: true });
     this.cooldownSeconds = config.get('PVP_CHARACTER_REFRESH_COOLDOWN_SECONDS', { infer: true });
     this.inlineSyncTimeoutMs = config.get('RANKWARDEN_SYNC_INLINE_TIMEOUT_MS', { infer: true });
+    this.loads = new LoadGate('PvP character loads', {
+      limit: config.get('PVP_CHARACTER_MAX_CONCURRENT_LOADS', { infer: true }),
+      waitMs: config.get('PVP_CHARACTER_LOAD_WAIT_MS', { infer: true }),
+      maxWaiting: config.get('PVP_CHARACTER_MAX_WAITING_LOADS', { infer: true }),
+    });
   }
 
   async character(query: CharacterQuery): Promise<PvpCharacterResponse> {
@@ -186,29 +215,58 @@ export class PvpCharacterService {
       characterName: query.characterName,
     };
     const id = `${ref.region}:${ref.realmSlug}:${ref.characterName}`;
-    const coreKey = `pvp:character:${id}:core`;
+    const ratingsKey = `pvp:character:${id}:ratings`;
+    const lastingKey = `pvp:character:${id}:lasting`;
     const localizedKey = `pvp:character:${id}:locale:${query.locale}`;
+    const legacyCoreKey = `pvp:character:${id}:core`;
+    const missingKey = `pvp:character:${id}:missing`;
 
-    const [cachedCore, cachedLocalized] = (await this.cache.getMany<CorePart | LocalizedPart>([
-      coreKey,
-      localizedKey,
-    ])) as [CorePart | null, LocalizedPart | null];
+    const [storedRatings, storedLasting, cachedLocalized, legacyCore, missing] =
+      (await this.cache.getMany<unknown>([
+        ratingsKey,
+        lastingKey,
+        localizedKey,
+        legacyCoreKey,
+        missingKey,
+      ])) as [
+        RatingsPart | null,
+        LastingPart | null,
+        LocalizedPart | null,
+        (RatingsPart & LastingPart) | null,
+        unknown,
+      ];
+    // A page cached before the split holds both parts in one value.
+    const cachedRatings = storedRatings ?? legacyCore;
+    const cachedLasting = storedLasting ?? legacyCore;
 
     const forced =
       query.forceRefresh &&
       (await this.cooldown.claim(`pvp:character:${id}`, this.cooldownSeconds));
-    const needCore = forced || !this.isFresh(cachedCore);
-    const needLocalized = forced || !this.isFresh(cachedLocalized);
+    const needRatings = forced || !this.isFresh(cachedRatings, this.ttlMs);
+    const needLasting = forced || !this.isFresh(cachedLasting, this.lastingTtlMs);
+    const needLocalized = forced || !this.isFresh(cachedLocalized, this.ttlMs);
 
-    if (!needCore && !needLocalized) {
-      return { response: responseOf(ref.region, cachedCore!, cachedLocalized!, false), sync: null };
+    if (!needRatings && !needLasting && !needLocalized) {
+      return {
+        response: responseOf(
+          ref.region,
+          coreOf(cachedRatings!, cachedLasting!),
+          cachedLocalized!,
+          false,
+        ),
+        sync: null,
+      };
     }
+
+    // Blizzard said 404 within PVP_CHARACTER_MISSING_SECONDS: no need to ask again.
+    if (missing !== null && !forced) throw new NotFoundException('No such character');
 
     // One load of the parts needed across every replica: the same new page asked
     // on two replicas at once is fetched, and pushed to Rankwarden, once.
     const flightKey = [
       `pvp:character:${id}`,
-      ...(needCore ? ['core'] : []),
+      ...(needRatings ? ['ratings'] : []),
+      ...(needLasting ? ['lasting'] : []),
       ...(needLocalized ? [`locale:${query.locale}`] : []),
     ].join(':');
     let flight: Flight<Page | null>;
@@ -217,41 +275,71 @@ export class PvpCharacterService {
       flight = await this.flights.run(
         flightKey,
         async () => {
-          const [core, localized] = await Promise.all([
-            needCore ? this.loader.core(ref) : cachedCore!,
-            needLocalized ? this.loader.localized(ref, query.locale) : cachedLocalized,
-          ]);
-          if (!localized) return null;
+          // Only the replica that loads takes a slot; a full gate is answered
+          // like a spent budget, by `fallback` below.
+          const loaded = await this.loads.run(() =>
+            this.loader.load(ref, {
+              ratings: needRatings,
+              lasting: needLasting,
+              locale: needLocalized ? query.locale : null,
+            }),
+          );
+          if (!loaded) {
+            await this.cache.set(missingKey, true, this.missingSeconds);
+            return null;
+          }
 
           // Stored before the flight ends, so a replica waiting on it finds them.
           const fresh = new Map<string, unknown>();
-          if (needCore) fresh.set(coreKey, core);
-          if (needLocalized) fresh.set(localizedKey, localized);
-          await this.cache.setMany(fresh, this.keepSeconds);
+          if (loaded.ratings) fresh.set(ratingsKey, loaded.ratings);
+          if (loaded.localized) fresh.set(localizedKey, loaded.localized);
+          await Promise.all([
+            this.cache.setMany(fresh, this.keepSeconds),
+            loaded.lasting && this.cache.set(lastingKey, loaded.lasting, this.lastingKeepSeconds),
+            // A forced load past an earlier 404: the character exists now.
+            missing !== null && this.cache.delete(missingKey),
+          ]);
 
-          return { core, localized };
+          return {
+            ratings: loaded.ratings ?? cachedRatings!,
+            lasting: loaded.lasting ?? cachedLasting!,
+            localized: loaded.localized ?? cachedLocalized!,
+          };
         },
         async () => {
-          const [core, localized] = (await this.cache.getMany<CorePart | LocalizedPart>([
-            coreKey,
+          const [ratings, lasting, localized] = (await this.cache.getMany<unknown>([
+            ratingsKey,
+            lastingKey,
             localizedKey,
-          ])) as [CorePart | null, LocalizedPart | null];
-          const coreDone = !needCore || newerThan(core, cachedCore);
-          const localizedDone = !needLocalized || newerThan(localized, cachedLocalized);
+          ])) as [RatingsPart | null, LastingPart | null, LocalizedPart | null];
+          const done =
+            (!needRatings || newerThan(ratings, cachedRatings)) &&
+            (!needLasting || newerThan(lasting, cachedLasting)) &&
+            (!needLocalized || newerThan(localized, cachedLocalized));
+          const page = {
+            ratings: ratings ?? cachedRatings,
+            lasting: lasting ?? cachedLasting,
+            localized: localized ?? cachedLocalized,
+          };
 
-          return coreDone && localizedDone && core && localized ? { core, localized } : null;
+          return done && page.ratings && page.lasting && page.localized ? (page as Page) : null;
         },
       );
     } catch (error) {
-      return { response: this.fallback(ref, cachedCore, cachedLocalized, error), sync: null };
+      return {
+        response: this.fallback(ref, cachedRatings, cachedLasting, cachedLocalized, error),
+        sync: null,
+      };
     }
 
     if (!flight.value) throw new NotFoundException('No such character');
-    const { core, localized } = flight.value;
+    const { ratings, lasting, localized } = flight.value;
+    const core = coreOf(ratings, lasting);
 
     // Fresh ratings are what Rankwarden is told about, by the one caller that
-    // fetched them; a cached core part was pushed when it was fetched.
-    const payload = needCore && flight.loaded ? syncPayloadOf(ref.region, core, localized) : null;
+    // fetched them; cached ratings were pushed when they were fetched.
+    const payload =
+      needRatings && flight.loaded ? syncPayloadOf(ref.region, core, localized) : null;
 
     return {
       response: responseOf(ref.region, core, localized, false),
@@ -259,25 +347,27 @@ export class PvpCharacterService {
     };
   }
 
-  private isFresh(part: { fetchedAt: string } | null): boolean {
-    return part !== null && Date.now() - Date.parse(part.fetchedAt) < this.ttlMs;
+  private isFresh(part: { fetchedAt: string } | null, ttlMs: number): boolean {
+    return part !== null && Date.now() - Date.parse(part.fetchedAt) < ttlMs;
   }
 
   /**
-   * Blizzard could not be asked: the expired page if both parts are still
-   * kept, otherwise 503 for a spent budget and 502 for anything else.
+   * Blizzard could not be asked: the expired page if every part is still
+   * kept, otherwise 503 for a spent budget or a full load gate, and 502 for
+   * anything else.
    */
   private fallback(
     ref: CharacterRef,
-    core: CorePart | null,
+    ratings: RatingsPart | null,
+    lasting: LastingPart | null,
     localized: LocalizedPart | null,
     error: unknown,
   ): PvpCharacterResponse {
     const id = `${ref.region}/${ref.realmSlug}/${ref.characterName}`;
 
-    if (core && localized) {
+    if (ratings && lasting && localized) {
       this.logger.warn(`Serving ${id} stale: ${describeError(error)}`);
-      return responseOf(ref.region, core, localized, true);
+      return responseOf(ref.region, coreOf(ratings, lasting), localized, true);
     }
 
     const failure = upstreamFailure('Blizzard', 'this character', error);
@@ -302,9 +392,10 @@ export class PvpCharacterService {
   }
 }
 
-/** Both parts of a page. */
+/** Every part of a page. */
 interface Page {
-  core: CorePart;
+  ratings: RatingsPart;
+  lasting: LastingPart;
   localized: LocalizedPart;
 }
 

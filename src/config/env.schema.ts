@@ -510,15 +510,46 @@ export const envSchema = z.object({
   /** How long one hero talent breakdown (region, bracket, top) is reused. */
   HERO_TALENTS_CACHE_TTL_SECONDS: positiveInt(900),
   /**
-   * How long a PvP character page is served without asking Blizzard again. One
-   * page costs about 13 Blizzard requests, so this is long on purpose.
+   * How long a PvP character page's ratings, stats and profile are served
+   * without asking Blizzard again. A whole page costs about 10 Blizzard
+   * requests, so this is long on purpose.
    */
   PVP_CHARACTER_CACHE_TTL_SECONDS: positiveInt(21_600),
+  /**
+   * How long the slow-moving part of a PvP character page (render URLs, highest
+   * ratings and the PvP title history: media, achievements and achievement
+   * statistics, the largest payloads) is served without asking Blizzard again.
+   * Saves 3 requests on each refresh within it; a title earned meanwhile shows
+   * up to this late. `forceRefresh` reloads it too.
+   */
+  PVP_CHARACTER_LASTING_TTL_SECONDS: positiveInt(86_400),
+  /**
+   * How long a character Blizzard answered 404 for is answered 404 again
+   * without asking (`forceRefresh` asks anyway). Repeated lookups of a name that
+   * does not exist then cost nothing; a new or renamed character shows up this
+   * late at worst.
+   */
+  PVP_CHARACTER_MISSING_SECONDS: positiveInt(3_600),
   /**
    * How long an expired page is kept past its TTL, to be served marked stale
    * when the Blizzard budget is spent.
    */
   PVP_CHARACTER_STALE_SECONDS: positiveInt(86_400),
+  /**
+   * PvP character pages one replica loads from Blizzard at once (~10 requests
+   * each). Bounds the heap a burst of uncached pages can take; cached pages
+   * never count. One more waits for a slot (below); past that it is served
+   * stale if kept, else 503 with a 10-second Retry-After.
+   */
+  PVP_CHARACTER_MAX_CONCURRENT_LOADS: positiveInt(4),
+  /**
+   * How long a load past the limit waits for a slot before it is refused. A
+   * waiting load has read nothing yet, so it costs no memory to speak of. 0
+   * refuses at once.
+   */
+  PVP_CHARACTER_LOAD_WAIT_MS: nonNegativeInt(2_000),
+  /** Loads that may wait for a slot at once, per replica; one more is refused at once. */
+  PVP_CHARACTER_MAX_WAITING_LOADS: nonNegativeInt(16),
   /**
    * How long a PvE character page is served without asking Raider.io again. One
    * lookup is one Raider.io request, so this is shorter than the PvP page's.

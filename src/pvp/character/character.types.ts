@@ -127,9 +127,12 @@ export interface PvpCharacterEquipment {
 }
 
 /**
- * What one lookup caches for every language: ratings, stats, render URLs and
- * achievements carry no translated names (achievements are always read in
- * English, which the history parses).
+ * Everything of a page that is the same in every language: ratings, stats,
+ * render URLs and achievements carry no translated names (achievements are
+ * always read in English, which the history parses). Cached as two parts that
+ * refresh at different rates, `RatingsPart` and `LastingPart`; `fetchedAt` is
+ * the ratings'. Also the shape the whole was cached in before the split
+ * (`…:core`), read until those keys expire.
  */
 export interface CorePart {
   fetchedAt: string;
@@ -142,6 +145,22 @@ export interface CorePart {
   highestRatings: HighestRatings | null;
   pvpHistory: PvpHistoryEntry[];
 }
+
+/**
+ * The part of `CorePart` that moves with every game played: pvp-summary, one
+ * request per ladder, and statistics. Fresh for `PVP_CHARACTER_CACHE_TTL_SECONDS`.
+ */
+export type RatingsPart = Pick<
+  CorePart,
+  'fetchedAt' | 'seasonId' | 'brackets' | 'honor' | 'statistics'
+>;
+
+/**
+ * The part of `CorePart` that hardly moves: render URLs, highest ratings and
+ * the PvP title history, from media, achievements (the largest payload, ~2 MB)
+ * and achievement statistics. Fresh for `PVP_CHARACTER_LASTING_TTL_SECONDS`.
+ */
+export type LastingPart = Pick<CorePart, 'fetchedAt' | 'media' | 'highestRatings' | 'pvpHistory'>;
 
 /** What one lookup caches per language. */
 export interface LocalizedPart {
