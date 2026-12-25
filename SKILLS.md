@@ -1243,7 +1243,9 @@ answer 200, not 201: they read, they create nothing.
   with at most `PVP_CHARACTER_MAX_WAITING_LOADS` (16) waiting; a freed slot passes
   straight to the first waiter. Past that, or when the wait runs out, it is refused: the
   kept copy if every part exists, else a 503 with `Retry-After: 10`. A waiting load has
-  read nothing, so waiting costs no memory to speak of. Only the replica that loads takes
+  read nothing, so waiting costs no memory to speak of. Production runs 6 loads, a 3 s wait
+  and 6 waiting (25 Dec 2026): a load takes ~2.5 s, so a 2 s wait served 2 of 16 waiters
+  in a 40-page burst, and Farseer's 4 s server wait bounds wait plus load anyway. Only the replica that loads takes
   a slot, after the flight's lock and its cache check. Without it a burst of uncached
   pages (25 Dec 2026) waited on the per-second budget holding ~2 MB of achievements each,
   until the pod was OOM-killed.
