@@ -37,7 +37,7 @@ export const mplusRunBoardSchema = z.object({
 });
 
 /**
- * `GET /pve/mplus-runs?region=eu&season=current&dungeon=murder-row&page=1&pageSize=50`
+ * `GET /pve/mplus-runs?region=eu&season=current&dungeon=murder-row&page=1&pageSize=50&total=none`
  *
  * Every parameter is optional.
  */
@@ -51,6 +51,17 @@ export const mplusRunsQuerySchema = mplusRunBoardSchema
       .max(MAX_PAGE_SIZE)
       .default(DEFAULT_PAGE_SIZE)
       .meta({ description: `Runs per page, at most ${MAX_PAGE_SIZE}.` }),
+    total: z
+      .enum(['count', 'none'])
+      .default('count')
+      .meta({
+        description:
+          '`none` leaves the board total out: `total` and `totalPages` come back null, and ' +
+          'the count (the slow part of a first request on the live board) is skipped. ' +
+          'Defaults to `count`.',
+        enum: ['count', 'none'],
+        example: 'none',
+      }),
   })
   .superRefine((query, ctx) => {
     if ((query.page - 1) * query.pageSize > MAX_OFFSET) {

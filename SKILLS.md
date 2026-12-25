@@ -1654,11 +1654,14 @@ one page at a time.
 - **Total.** The `missedSince` check means every run is fetched to count. The live `world`
   total costs ~0.5 s, against ~50 ms from the index alone. It is counted per board, not
   per page, and cached apart (`<board>:total`), so every page of a board shares one count.
-  The first `world` request takes ~0.6 s; later ones ~30 ms.
+  The first `world` request takes ~0.6 s; later ones ~30 ms. The total is kept for
+  `MPLUS_RUNS_TOTAL_CACHE_TTL_SECONDS` (1 h), since it barely moves. `total=none` skips
+  it (`total` and `totalPages` come back null), for a widget that does not page.
 - **Paging** stops at row 200,000 (`MAX_OFFSET`, as on the other boards; ~0.4 s at that
   depth). `totalPages` is capped at the last reachable page, so the live `world` board
   shows 4,001 pages of 50, not 16,016. A page past it is a **400**.
-- **Shape.** `{ region, season, current, dungeon, page, pageSize, total, totalPages, runs }`.
+- **Shape.** `{ region, season, current, dungeon, page, pageSize, total, totalPages, runs }`
+  (`total` and `totalPages` null with `total=none`).
   - Each run has `rank` (its place on this board; the stored `rank` is the place on the
     Raider.io board it was read from, and is dropped), `keystoneRunId`, `region`, `score`,
     `dungeon` (`{ id, name, slug, shortName }`), `mythicLevel`, `clearTimeMs`,
@@ -1666,7 +1669,8 @@ one page at a time.
     and `roster` (five members, as stored).
   - `rosterKeys` and `fetchedAt` are Rankwarden's and are left out.
   - Affixes come by id: `/pve/mplus-seasons` lists them.
-- **Cache.** Pages and totals are kept in Redis for `MPLUS_RUNS_CACHE_TTL_SECONDS` (5 min).
+- **Cache.** Pages are kept in Redis for `MPLUS_RUNS_CACHE_TTL_SECONDS` (5 min), totals for
+  `MPLUS_RUNS_TOTAL_CACHE_TTL_SECONDS` (1 h).
   A 100-run page is ~135 KB before compression.
 
 ### PvE Mythic+ run

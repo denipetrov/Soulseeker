@@ -59,12 +59,13 @@ export interface MplusRunsResponse {
   dungeon: string | null;
   page: number;
   pageSize: number;
-  total: number;
+  /** Runs on the board; null when asked with `total=none`. */
+  total: number | null;
   /**
    * Pages there are, up to the deepest page that can be asked for: a board
    * deeper than 200,000 runs (the live `world` board holds ~800,000) is paged
-   * only that far.
+   * only that far. Null when asked with `total=none`.
    */
-  totalPages: number;
+  totalPages: number | null;
   runs: MplusRun[];
 }

@@ -8,6 +8,7 @@ import {
   type Json,
   type TestApp,
 } from './support/app.js';
+import { CacheService } from '../src/redis/cache.service.js';
 import { openTestDatabase } from './support/database.js';
 
 let app: TestApp;
@@ -200,6 +201,21 @@ describe('GET /pve/mplus-runs', () => {
     ]);
   });
 
+  it('leaves the total out with total=none, without counting', async () => {
+    const cache = app.app.get(CacheService);
+    const totalKey = `pve:mplus-runs:eu:${LIVE}:-:total`;
+
+    const { status, body } = await runs('region=eu&pageSize=1&total=none');
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ region: 'eu', total: null, totalPages: null });
+    expect(body.runs).toHaveLength(1);
+    expect(await cache.get(totalKey)).toBeNull();
+
+    // The same board counted gives the total, and keeps it for the next page.
+    expect((await runs('region=eu&pageSize=1')).body).toMatchObject({ total: 2, totalPages: 2 });
+    expect(await cache.get(totalKey)).toBe(2);
+  });
+
   it('narrows to a region, a dungeon, or both', async () => {
     expect(scores((await runs('region=EU')).body)).toEqual([550, 540]);
     expect(scores((await runs('dungeon=murder-row')).body)).toEqual([546, 540]);
@@ -229,7 +245,13 @@ describe('GET /pve/mplus-runs', () => {
   });
 
   it('400 for an unknown region, a page past row 200,000, or a bad page size', async () => {
-    for (const query of ['region=xx', 'page=4002&pageSize=50', 'pageSize=101', 'dungeon=No%20pe']) {
+    for (const query of [
+      'region=xx',
+      'page=4002&pageSize=50',
+      'pageSize=101',
+      'dungeon=No%20pe',
+      'total=some',
+    ]) {
       expect((await runs(query)).status, query).toBe(400);
     }
   });

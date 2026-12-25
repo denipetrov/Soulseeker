@@ -578,11 +578,14 @@ export const envSchema = z.object({
    * reused. Short enough for a live season's cutoffs, which move every M+ pass.
    */
   MPLUS_SEASONS_CACHE_TTL_SECONDS: positiveInt(3_600),
-  /**
-   * How long one Mythic+ run board page, the board's total, and its composition counts
-   * are reused.
-   */
+  /** How long one Mythic+ run board page, and its composition counts, are reused. */
   MPLUS_RUNS_CACHE_TTL_SECONDS: positiveInt(300),
+  /**
+   * How long a run board's total is reused. Counting the live `world` board reads
+   * every run (~0.5 s for ~800,000), and the total barely moves: a stale one only
+   * shifts `totalPages` by a few.
+   */
+  MPLUS_RUNS_TOTAL_CACHE_TTL_SECONDS: positiveInt(3_600),
   /** How long one run's details from Raider.io are reused: a finished run does not change. */
   MPLUS_RUN_CACHE_TTL_SECONDS: positiveInt(86_400),
   /**

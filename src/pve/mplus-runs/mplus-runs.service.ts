@@ -69,13 +69,16 @@ const PROJECTION = {
  *   prune (`missedSince`) is never listed.
  * - **Total** is counted per board, not per page, and cached apart: the
  *   `missedSince` check makes the live `world` count read every run (~0.5 s
- *   for ~800,000), and every page of a board shares it.
+ *   for ~800,000), and every page of a board shares it. It barely moves, so it
+ *   is kept for `MPLUS_RUNS_TOTAL_CACHE_TTL_SECONDS` (1 h); `total=none` skips
+ *   it, for a caller that does not page.
  *
- * Pages and totals are cached in Redis for `MPLUS_RUNS_CACHE_TTL_SECONDS`.
+ * Pages are cached in Redis for `MPLUS_RUNS_CACHE_TTL_SECONDS`.
  */
 @Injectable()
 export class MplusRunsService {
   private readonly cacheTtlSeconds: number;
+  private readonly totalTtlSeconds: number;
 
   constructor(
     private readonly mongo: MongoService,
@@ -86,6 +89,7 @@ export class MplusRunsService {
     config: ConfigService<Env, true>,
   ) {
     this.cacheTtlSeconds = config.get('MPLUS_RUNS_CACHE_TTL_SECONDS', { infer: true });
+    this.totalTtlSeconds = config.get('MPLUS_RUNS_TOTAL_CACHE_TTL_SECONDS', { infer: true });
   }
 
   /**
@@ -120,11 +124,13 @@ export class MplusRunsService {
         () => this.page(collection, filter, hint, query),
         this.cacheTtlSeconds,
       ),
-      this.cache.getOrLoad(
-        `${board}:total`,
-        () => collection.countDocuments(filter, { hint }),
-        this.cacheTtlSeconds,
-      ),
+      query.total === 'none'
+        ? null
+        : this.cache.getOrLoad(
+            `${board}:total`,
+            () => collection.countDocuments(filter, { hint }),
+            this.totalTtlSeconds,
+          ),
       this.hidden.current(),
     ]);
 
@@ -135,11 +141,14 @@ export class MplusRunsService {
       dungeon: query.dungeon,
       page: query.page,
       pageSize: query.pageSize,
-      total: total!,
-      totalPages: Math.min(
-        Math.ceil(total! / query.pageSize),
-        Math.floor(MAX_OFFSET / query.pageSize) + 1,
-      ),
+      total: total ?? null,
+      totalPages:
+        total == null
+          ? null
+          : Math.min(
+              Math.ceil(total / query.pageSize),
+              Math.floor(MAX_OFFSET / query.pageSize) + 1,
+            ),
       // A hidden player keeps their slot in the run, anonymised: applied as the
       // page is served, so a cached page follows the list at once.
       runs: runs!.map((run) => ({ ...run, roster: anonymizeStoredRoster(run.roster, hidden) })),
