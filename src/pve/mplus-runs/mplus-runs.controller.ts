@@ -79,7 +79,9 @@ export class MplusRunsController {
       '`current`; a past season is read from the archive, and `current` in the response ' +
       'says which. Each run comes as stored, with its full roster; affixes by id, as ' +
       '`GET /pve/mplus-seasons` lists them. `rank` is the place on this board. Paging stops ' +
-      'at row 200,000, and `totalPages` with it. Cached for 5 minutes.',
+      'at row 200,000, and `totalPages` with it. `total=none` leaves `total` and `totalPages` ' +
+      'out (null), for a caller that does not page: the count is the slow part of a first ' +
+      'request. Pages are cached for 5 minutes, the total for an hour.',
   })
   @ApiZodQuery(mplusRunsQuerySchema)
   @ApiOkResponse({ description: 'One page of runs.', schema: { example: EXAMPLE } })
