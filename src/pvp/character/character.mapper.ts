@@ -19,11 +19,13 @@ import type { Faction } from '../seasons/pvp-season.types.js';
 import type {
   CorePart,
   HighestRatings,
+  LastingPart,
   LocalizedPart,
   PvpCharacterResponse,
   PvpCharacterSpecializations,
   PvpCharacterStatistics,
   RatedStat,
+  RatingsPart,
   Talent,
 } from './character.types.js';
 import type { PvpHistoryEntry } from './pvp-history.js';
@@ -186,14 +188,32 @@ export interface CoreFetch {
   pvpHistory: PvpHistoryEntry[];
 }
 
+/** Both parts at once: what `corePartOf` was before the split, for tests and one-shot use. */
 export function corePartOf(fetched: CoreFetch, fetchedAt: Date): CorePart {
-  const asset = (key: string) =>
-    fetched.media?.assets.find((candidate) => candidate.key === key)?.value ?? null;
+  return coreOf(ratingsPartOf(fetched, fetchedAt), lastingPartOf(fetched, fetchedAt));
+}
 
+/** The two cached parts as one; `fetchedAt` is the ratings'. */
+export function coreOf(ratings: RatingsPart, lasting: LastingPart): CorePart {
+  return {
+    fetchedAt: ratings.fetchedAt,
+    seasonId: ratings.seasonId,
+    media: lasting.media,
+    brackets: ratings.brackets,
+    honor: ratings.honor,
+    statistics: ratings.statistics,
+    // Cached before highest ratings were collected: absent until the part is refetched.
+    highestRatings: lasting.highestRatings ?? null,
+    pvpHistory: lasting.pvpHistory,
+  };
+}
+
+export type RatingsFetch = Pick<CoreFetch, 'summary' | 'brackets' | 'statistics'>;
+
+export function ratingsPartOf(fetched: RatingsFetch, fetchedAt: Date): RatingsPart {
   return {
     fetchedAt: fetchedAt.toISOString(),
     seasonId: fetched.brackets.find(({ payload }) => payload.season)?.payload.season?.id ?? null,
-    media: fetched.media ? { avatar: asset('avatar'), mainRaw: asset('main-raw') } : null,
     brackets: fetched.brackets.map(({ bracket, payload }) => ({
       bracket,
       rating: payload.rating,
@@ -213,6 +233,18 @@ export function corePartOf(fetched: CoreFetch, fetchedAt: Date): CorePart {
         }
       : null,
     statistics: fetched.statistics ? statisticsOf(fetched.statistics) : null,
+  };
+}
+
+export type LastingFetch = Pick<CoreFetch, 'media' | 'achievementStatistics' | 'pvpHistory'>;
+
+export function lastingPartOf(fetched: LastingFetch, fetchedAt: Date): LastingPart {
+  const asset = (key: string) =>
+    fetched.media?.assets.find((candidate) => candidate.key === key)?.value ?? null;
+
+  return {
+    fetchedAt: fetchedAt.toISOString(),
+    media: fetched.media ? { avatar: asset('avatar'), mainRaw: asset('main-raw') } : null,
     highestRatings: fetched.achievementStatistics
       ? highestRatingsOf(fetched.achievementStatistics)
       : null,

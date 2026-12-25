@@ -215,7 +215,8 @@ replicas at once cost twice the budget and was synced to Rankwarden twice, which
     `PvpSeasonsService.boardSeasons(board)` (the live seasons of a board, newest only on `world`,
     404 when none), `isoOrNull` and `sleep` (`src/common/utils/time.ts`).
 - **Edge left open:** one new PvP character asked in two languages at once on two replicas
-  takes two flights (`core+locale:en_US` and `core+locale:de_DE`), and so two syncs.
+  takes two flights (`ratings:lasting:locale:en_US` and `ratings:lasting:locale:de_DE`), and
+  so two syncs.
 - Tests: `test/pvp-character.spec.ts`, "asked twice at once on one replica" and "asked on
   two replicas at once". Both fail on the per-process version.
 
@@ -1199,34 +1200,65 @@ answer 200, not 201: they read, they create nothing.
 - **Parameters.** Region, realm slug and name are all required. The name is NFC-normalised
   and lowercased, letters only, 2–12 of them. `locale` is one of `LOCALES`
   (`blizzard.constants.ts`) and defaults to `en_US`.
-- **Blizzard calls.** A full page costs 8 + one per ladder (~14):
-  - `core`, the same in every language, always read in `en_US`: character-media,
-    pvp-summary, one pvp-bracket per ladder it lists, statistics, achievements and
-    achievement statistics;
-  - `localized`, per language: profile, specializations and equipment.
+- **Blizzard calls** (`CharacterLoader.load`). A full page costs 8 + one per ladder
+  (~10; 1.65 ladders on average over the current ladders), in three parts:
+  - `ratings`, read in `en_US`: pvp-summary, statistics, then one pvp-bracket per ladder
+    pvp-summary lists (2 + ladders);
+  - `lasting`, read in `en_US` (the history parses English names): character-media,
+    achievements and achievement statistics (3);
+  - `localized`, per language: profile, specializations and equipment (3).
+  - **Profile first.** When the language part is due, the profile is asked alone first;
+    every other call runs at once only once it exists. A character Blizzard does not have
+    costs 1 request, not 8, at the price of one round trip on uncached loads. When only
+    ratings or lasting are due, the fresh language part already shows the character
+    exists, and no profile is asked.
   - pvp-summary lists exactly the ladders played this season, per-spec Shuffle and Blitz
     included, so nothing is spent on ladders the character never played.
-- **Cache.** The two parts are cached apart, `pvp:character:<region>:<realm>:<name>:core`
-  and `…:locale:<locale>`, so a second language costs 3 requests.
-  - A part is fresh for `PVP_CHARACTER_CACHE_TTL_SECONDS` (6 h), judged by its own
-    `fetchedAt`. Redis keeps it `PVP_CHARACTER_STALE_SECONDS` (24 h) longer.
+- **Cache.** Each part is cached apart: `pvp:character:<region>:<realm>:<name>:ratings`,
+  `…:lasting` and `…:locale:<locale>`. Only the parts due are fetched, so a second
+  language costs 3 requests, and a refresh within a day 2 + ladders + 3.
+  - `ratings` and the language part are fresh for `PVP_CHARACTER_CACHE_TTL_SECONDS` (6 h);
+    `lasting` for `PVP_CHARACTER_LASTING_TTL_SECONDS` (24 h): render URLs, highest ratings
+    and titles hardly move, and achievements are the largest payload. A title earned
+    meanwhile shows up to a day late. Each judged by its own `fetchedAt`; Redis keeps each
+    `PVP_CHARACTER_STALE_SECONDS` (24 h) past its freshness.
+  - `fetchedAt` in the answer is the older of the ratings' and the language part's; the
+    lasting part's is not shown.
+  - `…:core`, ratings and lasting as one value before the split, is read in place of
+    either when it is missing, so the release does not refetch every cached page. Those
+    keys expire 30 h after the release; the fallback can go then.
+  - **Missing characters.** A profile 404 leaves `…:missing` for
+    `PVP_CHARACTER_MISSING_SECONDS` (1 h), and the character answers 404 without asking
+    Blizzard until it expires (a fresh cached page still wins). `forceRefresh` asks anyway
+    and clears it when the character is found. `SharedFlight`'s own 10-second memory of a
+    miss still covers replicas waiting on the same load.
   - One flight across replicas for the parts a request needs (`SharedFlight`). Only the
     caller that fetched syncs.
   - `forceRefresh` claims `refresh:pvp:character:<id>` (`RefreshCooldown`) with `SET NX EX`
     (`PVP_CHARACTER_REFRESH_COOLDOWN_SECONDS`, 300). While the claim is held, it is
     ignored and the cache answers. Without Redis it is refused.
+- **Load limit.** At most `PVP_CHARACTER_MAX_CONCURRENT_LOADS` (4) uncached pages load
+  from Blizzard at once per replica (`LoadGate`, `common/quota/load-gate.ts`). One more
+  waits up to `PVP_CHARACTER_LOAD_WAIT_MS` (2 s) for a slot, first come first served,
+  with at most `PVP_CHARACTER_MAX_WAITING_LOADS` (16) waiting; a freed slot passes
+  straight to the first waiter. Past that, or when the wait runs out, it is refused: the
+  kept copy if every part exists, else a 503 with `Retry-After: 10`. A waiting load has
+  read nothing, so waiting costs no memory to speak of. Only the replica that loads takes
+  a slot, after the flight's lock and its cache check. Without it a burst of uncached
+  pages (25 Dec 2026) waited on the per-second budget holding ~2 MB of achievements each,
+  until the pod was OOM-killed.
 - **Failures.**
   - A profile 404 is a 404. Any other part's 404 makes that part null.
   - Any other failure fails the load, so a page is never cached with a gap. The kept
-    copy is then served with `stale: true` if both parts exist. Otherwise a spent budget
+    copy is then served with `stale: true` if every part exists. Otherwise a spent budget
     is a 503 with `Retry-After: 60`, and anything else a 502.
 - **Payload sizes.** Achievements (~2 MB) are cut down to the PvP history before caching.
   Specializations (~500 KB) keep only each spec's active loadout and PvP talents.
   Equipped items keep only `item`, `slot`, `name`, `media`, `level`, `quality`,
   `bonus_list`, `enchantments`, `sockets`, `set`, `transmog`, `limit_category` and
   `spells`: stats, armor, prices and requirements are dropped. Blizzard's API links
-  (`_links`, `key.href`) are stripped everywhere. On a real character, `core` is ~45 KB
-  and `localized` ~95 KB (equipment ~21 KB).
+  (`_links`, `key.href`) are stripped everywhere. On a real character, `ratings` and
+  `lasting` together are ~45 KB and `localized` ~95 KB (equipment ~21 KB).
 - **Embellishments** carry `limit_category` (`Unique-Equipped: Embellished (2)`) and their
   effect in `spells`. Other items carry a `limit_category` too, such as the Gladiator's
   Medallion. The text is in the requested language.
@@ -1266,7 +1298,7 @@ answer 200, not 201: they read, they create nothing.
     another character on the account.
   - Look-alikes such as `Scholomance Challenger`, `Challenge Warlord: Gold` and
     `Cruel Elite` are ignored.
-- **Sync.** Only when `core` was fetched fresh, and **before** the standings are read
+- **Sync.** Only when `ratings` were fetched fresh, and **before** the standings are read
   back, so `previousRating` reflects it:
   - One attempt, waited on for at most `RANKWARDEN_SYNC_INLINE_TIMEOUT_MS` (3 s), with
     no 409 retries.

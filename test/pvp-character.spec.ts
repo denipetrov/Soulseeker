@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 
 import { BlizzardBudget } from '../src/common/quota/budgets.js';
 import { CacheService } from '../src/redis/cache.service.js';
+import { RedisService } from '../src/redis/redis.service.js';
 import { usePvpTalentData } from '../src/specs/pvp-talents.js';
 import type { RecordedRequest } from './support/fake-upstream.js';
 import {
@@ -20,10 +21,13 @@ let drop: () => Promise<void>;
 let token: string;
 
 const CHARACTER = '/blizzard/us/profile/wow/character/demon-soul/manongauz';
-const CORE_KEY = 'pvp:character:us:demon-soul:manongauz:core';
+const KEY = 'pvp:character:us:demon-soul:manongauz';
+const RATINGS_KEY = `${KEY}:ratings`;
 const BRACKETS = ['3v3', 'shuffle-paladin-holy'];
-/** 5 core calls + one per bracket + 3 per language. */
-const FULL_LOOKUP = 5 + BRACKETS.length + 3;
+/** Ratings: pvp-summary, statistics and one per bracket. */
+const RATINGS_LOOKUP = 2 + BRACKETS.length;
+/** Ratings, 3 lasting calls (media, achievements, achievement statistics), 3 per language. */
+const FULL_LOOKUP = RATINGS_LOOKUP + 3 + 3;
 
 const ref = (id: number, name: string) => ({ id, name });
 
@@ -166,6 +170,8 @@ const ENV = {
   // a busy Rankwarden's background retries quick.
   RANKWARDEN_SYNC_INLINE_TIMEOUT_MS: '300',
   RANKWARDEN_SYNC_RETRY_BASE_MS: '20',
+  // With PVP_CHARACTER_MAX_CONCURRENT_LOADS at 4: a fifth load waits, a sixth is refused.
+  PVP_CHARACTER_MAX_WAITING_LOADS: '1',
 };
 
 beforeAll(async () => {
@@ -688,16 +694,85 @@ describe('GET /pvp/character', () => {
     expect(blizzard()).toHaveLength(2 * FULL_LOOKUP);
   });
 
-  it('answers 404 for a character Blizzard does not have, and caches nothing', async () => {
-    const response = await fetch(
-      `${app.url}/pvp/character?region=us&realmSlug=demon-soul&characterName=Nobody`,
-      { headers: { authorization: `Bearer ${token}` } },
-    );
+  describe('a character Blizzard does not have', () => {
+    const nobody = (query = '') =>
+      fetch(
+        `${app.url}/pvp/character?region=us&realmSlug=demon-soul&characterName=Nobody${query}`,
+        {
+          headers: { authorization: `Bearer ${token}` },
+        },
+      );
 
-    expect(response.status).toBe(404);
-    expect(
-      await app.app.get(CacheService).get('pvp:character:us:demon-soul:nobody:core'),
-    ).toBeNull();
+    it('answers 404 after asking for the profile alone, and caches no page', async () => {
+      const response = await nobody();
+
+      expect(response.status).toBe(404);
+      expect(blizzard().map((request) => request.path)).toEqual([
+        '/blizzard/us/profile/wow/character/demon-soul/nobody',
+      ]);
+      const cache = app.app.get(CacheService);
+      expect(await cache.get('pvp:character:us:demon-soul:nobody:ratings')).toBeNull();
+      expect(await cache.get('pvp:character:us:demon-soul:nobody:locale:en_US')).toBeNull();
+    });
+
+    it('answers 404 again without asking Blizzard, until forceRefresh asks', async () => {
+      await nobody();
+      // Past SharedFlight's own 10-second memory of the miss.
+      const redis = app.app.get(RedisService);
+      await redis.client.del(
+        redis.key('flight-none', 'pvp:character:us:demon-soul:nobody:ratings:lasting:locale:en_US'),
+      );
+      app.upstream.requests.length = 0;
+
+      expect((await nobody()).status).toBe(404);
+      expect(blizzard()).toHaveLength(0);
+
+      expect((await nobody('&forceRefresh=true')).status).toBe(404);
+      expect(blizzard()).toHaveLength(1);
+    });
+  });
+
+  it('refreshes ratings and language within a day without the lasting part', async () => {
+    await lookup();
+    await syncPosted();
+    const cache = app.app.get(CacheService);
+    for (const key of [RATINGS_KEY, `${KEY}:locale:en_US`]) {
+      const part = (await cache.get<Json>(key))!;
+      await cache.set(key, {
+        ...part,
+        fetchedAt: new Date(Date.now() - 7 * 3_600_000).toISOString(),
+      });
+    }
+    app.upstream.requests.length = 0;
+
+    const response = await lookup();
+
+    expect(response.status).toBe(200);
+    const asked = blizzard().map((request) => request.path.slice(CHARACTER.length));
+    expect(asked).toHaveLength(RATINGS_LOOKUP + 3);
+    expect(asked).not.toContain('/achievements');
+    expect(asked).not.toContain('/character-media');
+    // Still the whole page: the history and render come from the kept lasting part.
+    expect(response.body.pvpHistory).not.toHaveLength(0);
+    expect(response.body.media.mainRaw).toBe('https://render/203724421-main-raw.png');
+    // Fresh ratings: pushed to Rankwarden (the first page's push was cleared above).
+    expect(await syncPosted()).toHaveLength(1);
+  });
+
+  it('serves a page cached before the split as it was, without asking Blizzard', async () => {
+    const first = await lookup();
+    const cache = app.app.get(CacheService);
+    const ratings = (await cache.get<Json>(RATINGS_KEY))!;
+    const lasting = (await cache.get<Json>(`${KEY}:lasting`))!;
+    await cache.set(`${KEY}:core`, { ...lasting, ...ratings });
+    await cache.delete(RATINGS_KEY);
+    await cache.delete(`${KEY}:lasting`);
+    app.upstream.requests.length = 0;
+
+    const again = await lookup();
+
+    expect(blizzard()).toHaveLength(0);
+    expect(again.body).toEqual(first.body);
   });
 
   it('answers 400 listing every missing identity field', async () => {
@@ -708,6 +783,37 @@ describe('GET /pvp/character', () => {
 
     expect(response.status).toBe(400);
     expect(body.issues.map((issue: Json) => issue.path)).toEqual(['realmSlug', 'characterName']);
+  });
+
+  it('lets one uncached page past its concurrent loads wait for a slot, and refuses the next', async () => {
+    // Every Blizzard answer held, so the first loads are still running when
+    // the last request arrives.
+    app.upstream.route(async (request) => {
+      if (request.path.startsWith('/blizzard')) {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      }
+      return undefined;
+    });
+    // PVP_CHARACTER_MAX_CONCURRENT_LOADS (4) loads, one waiting, one too many.
+    const names = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot'];
+
+    const responses = await Promise.all(
+      names.map((name) =>
+        fetch(`${app.url}/pvp/character?region=us&realmSlug=demon-soul&characterName=${name}`, {
+          headers: { authorization: `Bearer ${token}` },
+        }),
+      ),
+    );
+
+    const refused = responses.filter((response) => response.status === 503);
+    // The waiting one got the first slot that freed and loaded as usual.
+    expect(responses.map((response) => response.status).sort()).toEqual([
+      404, 404, 404, 404, 404, 503,
+    ]);
+    expect(refused[0]!.headers.get('retry-after')).toBe('10');
+    // The refused page cost nothing upstream.
+    const asked = new Set(blizzard().map((request) => request.path.split('/')[7]));
+    expect(asked.size).toBe(5);
   });
 
   describe('with the Blizzard budget spent', () => {
@@ -725,8 +831,8 @@ describe('GET /pvp/character', () => {
     it('serves the expired page, marked stale', async () => {
       await lookup();
       const cache = app.app.get(CacheService);
-      const core = (await cache.get<Json>(CORE_KEY))!;
-      await cache.set(CORE_KEY, { ...core, fetchedAt: '2026-01-01T00:00:00.000Z' });
+      const ratings = (await cache.get<Json>(RATINGS_KEY))!;
+      await cache.set(RATINGS_KEY, { ...ratings, fetchedAt: '2026-01-01T00:00:00.000Z' });
 
       await spendBudget();
       app.upstream.requests.length = 0;
