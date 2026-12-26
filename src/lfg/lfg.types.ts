@@ -90,10 +90,14 @@ export interface GuildDetails {
 
 export type ListingDetails = PvpDetails | MplusDetails | RaidDetails | GuildDetails;
 
-/** A request to join, as stored: the account's id never leaves the store. */
+/**
+ * A request to join, as stored. `accountId` is the account's opaque id
+ * (`accountLinkIdOf`), never the Battle.net id; it never leaves Soulseeker's
+ * answers either.
+ */
 export interface StoredRequest {
   id: string;
-  battleNetId: number;
+  accountId: string;
   battletag: string;
   character: CharacterCard;
   note: string | null;
@@ -104,12 +108,14 @@ export interface StoredRequest {
 
 interface StoredListingBase {
   id: string;
+  /** Rankwarden's: 1 when posted, one more on every change. A change names the version it read. */
+  version: number;
   region: ListingRegion;
   createdAt: string;
   updatedAt: string;
-  /** When the listing ends and Redis drops it. */
+  /** When the listing ends, and Mongo's TTL index removes it. */
   expiresAt: string;
-  owner: { battleNetId: number; battletag: string; character: CharacterCard };
+  owner: { accountId: string; battletag: string; character: CharacterCard };
   language: string | null;
   faction: ListingFaction | null;
   /** Empty: any role. */

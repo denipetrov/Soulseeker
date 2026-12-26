@@ -16,7 +16,9 @@ import {
   routeBattleNetUsers,
   type BattleNetUser,
 } from './support/bnet.js';
+import { accountLinkIdOf } from '../src/auth/bnet/account-link-id.js';
 import { openTestDatabase } from './support/database.js';
+import { createLfgIndexes, rankwardenLfgRoute } from './support/fake-rankwarden-lfg.js';
 import { FakeUpstream, type RecordedRequest } from './support/fake-upstream.js';
 
 const PRIEST = 5;
@@ -43,6 +45,9 @@ const MAGE_PLAYER: BattleNetUser = {
 };
 const USERS = [POSTER, ROGUE_PLAYER, MAGE_PLAYER];
 const ADMIN_KEY = 'test-admin-key-of-at-least-32-characters';
+/** `battleNetEnv`'s secret: what listings know an account by. */
+const accountIdOf = (user: BattleNetUser) =>
+  accountLinkIdOf('test-account-link-secret-of-32-characters', user.id);
 
 /** Blizzard's profile of each character: spec id, item level, guild. */
 const PROFILES: Record<string, Json> = {
@@ -180,6 +185,7 @@ beforeAll(async () => {
   });
 
   ({ db, drop } = await openTestDatabase(app.dbName));
+  await createLfgIndexes(db);
   await db.collection('mplus_season_state').insertMany([
     { region: 'eu', season: 'season-mn-1' },
     { region: 'us', season: 'season-mn-1' },
@@ -224,8 +230,10 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await resetRedis(app);
+  await db.collection('lfg_listings').deleteMany({});
   upstream.reset();
   raiderIoDown = false;
+  upstream.route(rankwardenLfgRoute(db));
   routeBattleNetUsers(upstream, USERS);
   routeCharacters();
   tokens = {};
@@ -277,24 +285,55 @@ describe('posting', () => {
 
   it('answers gender null on a card stored before gender was kept', async () => {
     const listing = await post(pvpListing());
-    const redis = app.app.get((await import('../src/redis/redis.service.js')).RedisService).client;
-    const key = `${app.redisPrefix}lfg:listing:${listing.id}`;
-    const stored = JSON.parse((await redis.get(key))!) as Json;
-    delete stored.owner.character.gender;
-    await redis.set(key, JSON.stringify(stored), { expiration: 'KEEPTTL' });
+    await db
+      .collection('lfg_listings')
+      .updateOne({ _id: listing.id }, { $unset: { 'owner.character.gender': '' } });
 
     const { body } = await call('GET', `/lfg/listings/${listing.id}`, anonymous);
     expect(body.owner.character).toHaveProperty('gender', null);
   });
 
-  it('expires the listing in Redis with its last window', async () => {
+  it('stores the listing through Rankwarden, known by the opaque account id', async () => {
     const listing = await post(pvpListing());
-    const ttl = await app.app
-      .get((await import('../src/redis/redis.service.js')).RedisService)
-      .client.pTTL(`${app.redisPrefix}lfg:listing:${listing.id}`);
 
-    expect(ttl).toBeGreaterThan(4.9 * 3_600_000);
-    expect(ttl).toBeLessThanOrEqual(5 * 3_600_000);
+    const writes = upstream.requestsTo('/rankwarden/lfg/listings');
+    expect(writes.map((request) => request.method)).toEqual(['POST']);
+    const stored = await db.collection('lfg_listings').findOne({ _id: listing.id });
+    expect(stored).toMatchObject({
+      version: 1,
+      type: 'pvp',
+      owner: { accountId: accountIdOf(POSTER), battletag: 'Poster#1111' },
+      requesterIds: [],
+    });
+    // The end is a date, for the TTL index: the last window's end.
+    expect(stored!.expiresAt).toEqual(new Date(listing.slots[0].end));
+    expect(JSON.stringify(stored)).not.toContain(String(POSTER.id));
+  });
+
+  it('forgets an ended listing at once, before the TTL index removes it', async () => {
+    const listing = await post(pvpListing());
+    await db
+      .collection('lfg_listings')
+      .updateOne({ _id: listing.id }, { $set: { expiresAt: new Date(Date.now() - 1000) } });
+
+    expect((await call('GET', `/lfg/listings/${listing.id}`, anonymous)).status).toBe(404);
+    expect((await call('GET', '/lfg/listings', anonymous)).body.total).toBe(0);
+    expect((await call('GET', '/lfg/mine', as(POSTER))).body.listings).toEqual([]);
+  });
+
+  it('answers 502 and keeps nothing when Rankwarden fails', async () => {
+    // Every route runs, newest first: the fake Rankwarden must not be among them.
+    upstream.reset();
+    routeBattleNetUsers(upstream, USERS);
+    routeCharacters();
+    upstream.route((request) =>
+      request.path.startsWith('/rankwarden/lfg/') ? { status: 500 } : undefined,
+    );
+
+    const { status, body } = await call('POST', '/lfg/listings', as(POSTER), pvpListing());
+    expect(status).toBe(502);
+    expect(body.message).toMatch(/try again/);
+    expect(await db.collection('lfg_listings').countDocuments()).toBe(0);
   });
 
   it('refuses another account’s character, HTML, a non-Discord link and windows past 30 days', async () => {
@@ -559,6 +598,33 @@ describe('joining', () => {
     expect((await call('DELETE', `${path}/requests/mine`, as(MAGE_PLAYER))).status).toBe(404);
   });
 
+  it('redoes a change that met another one, losing neither', async () => {
+    const listing = await post(pvpListing({ bracket: '3v3' }));
+    const path = `/lfg/listings/${listing.id}`;
+    // Another replica changes the listing between this one's read and write.
+    let raced = false;
+    upstream.route(async (request) => {
+      if (request.method === 'PUT' && !raced) {
+        raced = true;
+        await db
+          .collection('lfg_listings')
+          .updateOne({ _id: listing.id }, { $inc: { version: 1 }, $set: { message: 'Raced' } });
+      }
+      return undefined;
+    });
+
+    const asked = await call('POST', `${path}/requests`, as(ROGUE_PLAYER), { character: stabby });
+    expect(asked.status, JSON.stringify(asked.body)).toBe(201);
+    expect(asked.body).toMatchObject({ message: 'Raced', pendingCount: 1 });
+
+    const puts = upstream.requestsTo(`/rankwarden${path}`).filter((r) => r.method === 'PUT');
+    expect(puts.map((request) => (request.body as Json).version)).toEqual([1, 2]);
+    expect(await db.collection('lfg_listings').findOne({ _id: listing.id })).toMatchObject({
+      version: 3,
+      requesterIds: [accountIdOf(ROGUE_PLAYER)],
+    });
+  });
+
   it('lists the caller’s listings and requests', async () => {
     const listing = await post(pvpListing({ bracket: '3v3' }));
     await call('POST', `/lfg/listings/${listing.id}/requests`, as(ROGUE_PLAYER), {
@@ -579,9 +645,6 @@ describe('joining', () => {
 });
 
 describe('editing', () => {
-  const redisClient = async () =>
-    app.app.get((await import('../src/redis/redis.service.js')).RedisService).client;
-
   it('changes what may change, keeps the requests, and moves the end everywhere', async () => {
     const listing = await post(pvpListing({ bracket: '3v3' }));
     const path = `/lfg/listings/${listing.id}`;
@@ -620,16 +683,14 @@ describe('editing', () => {
     });
     expect(edited.body.updatedAt > listing.updatedAt).toBe(true);
 
-    const redis = await redisClient();
-    const ttl = await redis.pTTL(`${app.redisPrefix}lfg:listing:${listing.id}`);
-    expect(ttl).toBeGreaterThan(25.9 * 3_600_000);
-    const end = Date.parse(later[0].end);
-    expect(await redis.zScore(`${app.redisPrefix}lfg:owner:${POSTER.id}`, listing.id)).toBe(end);
-    expect(
-      await redis.zScore(`${app.redisPrefix}lfg:requests:${ROGUE_PLAYER.id}`, listing.id),
-    ).toBe(end);
+    // The new end is stored, so the TTL index and the account reads follow it.
+    expect(await db.collection('lfg_listings').findOne({ _id: listing.id })).toMatchObject({
+      expiresAt: new Date(later[0].end),
+      requesterIds: [accountIdOf(ROGUE_PLAYER)],
+    });
+    expect((await call('GET', '/lfg/mine', as(ROGUE_PLAYER))).body.requests).toHaveLength(1);
     // A player who never asked is not given the listing.
-    expect(await redis.exists(`${app.redisPrefix}lfg:requests:${MAGE_PLAYER.id}`)).toBe(0);
+    expect((await call('GET', '/lfg/mine', as(MAGE_PLAYER))).body.requests).toEqual([]);
   });
 
   it('refuses another account, and a change of type, poster, bracket, raid or guild', async () => {

@@ -47,6 +47,9 @@ export const Collections = {
 
   // News: the latest Blizzard posts from the forums' Blue Tracker, previews only.
   ForumPosts: 'forum_posts',
+
+  // Looking for group listings: written through Rankwarden's `/lfg/listings`, read here.
+  LfgListings: 'lfg_listings',
 } as const;
 
 export type ReadCollection = (typeof Collections)[keyof typeof Collections];
@@ -137,4 +140,21 @@ export const MplusRunIndexes = {
     region: 'archive_run_region_board',
     dungeon: 'archive_run_dungeon_board',
   },
+} as const;
+
+/**
+ * Rankwarden's `lfg_listings` indexes.
+ * Every read also asks `expiresAt > now`: the TTL index removes an ended
+ * listing only within a minute or so.
+ *
+ * - `newest` / `typeNewest`: browsing, newest first, every type or one;
+ * - `owner`: an account's listings; `requester`: those it asked to join;
+ * - `expiry` (`expiresAt`, TTL 0): Mongo deletes a listing when it ends.
+ */
+export const LfgListingIndexes = {
+  newest: 'lfg_newest',
+  typeNewest: 'lfg_type_newest',
+  owner: 'lfg_owner',
+  requester: 'lfg_requester',
+  expiry: 'lfg_expiry',
 } as const;
