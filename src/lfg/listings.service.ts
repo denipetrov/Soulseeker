@@ -5,11 +5,15 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 
 import { AccountCharactersService } from '../auth/bnet/account-characters.service.js';
+import { accountLinkIdOf } from '../auth/bnet/account-link-id.js';
 import type { AccountCharacter } from '../auth/bnet/bnet-accounts.store.js';
+import type { Env } from '../config/env.schema.js';
 import { HiddenList } from '../hidden/hidden-list.service.js';
 import { MplusSeasonsService } from '../pve/mplus-seasons/mplus-seasons.service.js';
 import { CurrentSeasons } from '../seasons/current-seasons.service.js';
@@ -41,7 +45,7 @@ import type {
   StoredListing,
   StoredRequest,
 } from './lfg.types.js';
-import { ListingsStore } from './listings.store.js';
+import { ListingsStore, type NewListing } from './listings.store.js';
 import { wantsPlayer } from './wanted.js';
 
 const newId = () => randomBytes(9).toString('base64url');
@@ -55,7 +59,12 @@ const nameKey = (name: string) => name.normalize('NFC').toLocaleLowerCase();
  *
  * Who sees what: the poster's BattleTag is public, since it is how players
  * get in touch; an applicant's only to the poster; approved players' to the
- * poster and to one another. Battle.net ids never leave the store.
+ * poster and to one another.
+ *
+ * Listings live in Rankwarden's `lfg_listings` (`ListingsStore`). An account
+ * is known there by its opaque `accountId` (`accountLinkIdOf`, as on the
+ * account links), never by its Battle.net id, and that id never leaves these
+ * answers either.
  */
 @Injectable()
 export class ListingsService {
@@ -67,12 +76,38 @@ export class ListingsService {
     private readonly currentSeasons: CurrentSeasons,
     private readonly catalogue: PveCatalogue,
     private readonly mplusSeasons: MplusSeasonsService,
-  ) {}
+    config: ConfigService<Env, true>,
+  ) {
+    this.linkSecret = config.get('ACCOUNT_LINK_SECRET', { infer: true });
+  }
+
+  private readonly linkSecret: string;
+
+  /**
+   * The account as listings know it. Without `ACCOUNT_LINK_SECRET` (allowed
+   * outside production only) there is none, and nothing can be posted.
+   */
+  private accountIdOf(battleNetId: number): string {
+    if (!this.linkSecret) {
+      throw new ServiceUnavailableException({
+        message: 'Looking for group is not configured: ACCOUNT_LINK_SECRET is empty',
+      });
+    }
+    return accountLinkIdOf(this.linkSecret, battleNetId);
+  }
+
+  /** The viewer as listings know it; null when anonymous (or not configured). */
+  private viewerIdOf(battleNetId: number | null): string | null {
+    return battleNetId === null || !this.linkSecret
+      ? null
+      : accountLinkIdOf(this.linkSecret, battleNetId);
+  }
 
   async create(battleNetId: number, body: CreateListingBody): Promise<ListingView> {
+    const accountId = this.accountIdOf(battleNetId);
     const { battletag, character } = await this.ownCharacter(battleNetId, body.character);
 
-    const live = await this.store.ownerListingIds(battleNetId);
+    const live = await this.store.ownedBy(accountId);
     if (live.length >= MAX_LISTINGS_PER_ACCOUNT) {
       throw new ConflictException({
         message: `At most ${MAX_LISTINGS_PER_ACCOUNT} listings at once; remove one first`,
@@ -95,11 +130,11 @@ export class ListingsService {
       approved: [],
       rejected: [],
     };
-    const owner = (card: CharacterCard) => ({ battleNetId, battletag, character: card });
+    const owner = (card: CharacterCard) => ({ accountId, battletag, character: card });
     const lastEnd = (slots: { end: string }[]) =>
       slots.reduce((last, slot) => (slot.end > last ? slot.end : last), slots[0].end);
 
-    let listing: StoredListing;
+    let listing: NewListing;
     switch (body.type) {
       case 'pvp': {
         const { card } = await this.cards.read(character, { type: 'pvp', bracket: body.bracket });
@@ -185,19 +220,20 @@ export class ListingsService {
       }
     }
 
-    await this.store.create(listing);
-    return viewOf(listing, battleNetId);
+    return viewOf(await this.store.create(listing), accountId);
   }
 
-  async browse(viewer: number | null, query: BrowseQuery): Promise<ListingsPage> {
-    const hidden = await this.hidden.current();
-    const matching = (await this.store.newest()).filter(
+  async browse(viewerId: number | null, query: BrowseQuery): Promise<ListingsPage> {
+    const viewer = this.viewerIdOf(viewerId);
+    const [hidden, newest] = await Promise.all([this.hidden.current(), this.store.newest(query)]);
+    // Mongo has applied the other filters; role, class and spec go through the spec table.
+    const matching = newest.filter(
       (listing) =>
         !hidden.isCharacterHidden(
           listing.region,
           listing.owner.character.realmSlug,
           listing.owner.character.characterName,
-        ) && matches(listing, query),
+        ) && wantsPlayer(listing, { class: query.class, spec: query.spec, role: query.role }),
     );
 
     const total = matching.length;
@@ -214,7 +250,7 @@ export class ListingsService {
   }
 
   async listing(viewer: number | null, id: string): Promise<ListingView> {
-    return viewOf(await this.find(id), viewer);
+    return viewOf(await this.find(id), this.viewerIdOf(viewer));
   }
 
   /**
@@ -225,8 +261,9 @@ export class ListingsService {
    * listing's end.
    */
   async edit(battleNetId: number, id: string, body: CreateListingBody): Promise<ListingView> {
+    const accountId = this.accountIdOf(battleNetId);
     const before = await this.find(id);
-    if (before.owner.battleNetId !== battleNetId) throw notOwner();
+    if (before.owner.accountId !== accountId) throw notOwner();
     const owner = before.owner.character;
     if (
       body.character.region !== owner.region ||
@@ -325,13 +362,14 @@ export class ListingsService {
     });
     if (!updated) throw gone(id);
 
-    return viewOf(updated.listing, battleNetId);
+    return viewOf(updated.listing, accountId);
   }
 
   async remove(battleNetId: number, id: string): Promise<void> {
+    const accountId = this.accountIdOf(battleNetId);
     const listing = await this.find(id);
-    if (listing.owner.battleNetId !== battleNetId) throw notOwner();
-    await this.store.delete(listing);
+    if (listing.owner.accountId !== accountId) throw notOwner();
+    if (!(await this.store.delete(id))) throw gone(id);
   }
 
   /**
@@ -340,8 +378,7 @@ export class ListingsService {
    */
   async moderate(id: string): Promise<ModeratedListing> {
     const listing = await this.store.get(id);
-    if (!listing) throw gone(id);
-    await this.store.delete(listing);
+    if (!listing || !(await this.store.delete(id))) throw gone(id);
 
     return {
       id: listing.id,
@@ -356,19 +393,20 @@ export class ListingsService {
   }
 
   async mine(battleNetId: number): Promise<MyListingsResponse> {
+    const accountId = this.accountIdOf(battleNetId);
     const [own, requested] = await Promise.all([
-      this.store.ownerListingIds(battleNetId).then((ids) => this.store.getMany(ids)),
-      this.store.requestedListingIds(battleNetId).then((ids) => this.store.getMany(ids)),
+      this.store.ownedBy(accountId),
+      this.store.requestedBy(accountId),
     ]);
     const newestFirst = (a: StoredListing, b: StoredListing) =>
       b.createdAt.localeCompare(a.createdAt);
 
     return {
-      listings: own.sort(newestFirst).map((listing) => viewOf(listing, battleNetId)),
+      listings: own.sort(newestFirst).map((listing) => viewOf(listing, accountId)),
       requests: requested
-        .filter((listing) => requestOf(listing, battleNetId))
+        .filter((listing) => requestOf(listing, accountId))
         .sort(newestFirst)
-        .map((listing) => viewOf(listing, battleNetId)),
+        .map((listing) => viewOf(listing, accountId)),
     };
   }
 
@@ -377,12 +415,16 @@ export class ListingsService {
     id: string,
     body: JoinRequestBody,
   ): Promise<ListingView> {
+    const accountId = this.accountIdOf(battleNetId);
     const { battletag, character } = await this.ownCharacter(battleNetId, body.character);
     const before = await this.find(id);
-    canAsk(before, battleNetId, character);
+    canAsk(before, accountId, character);
 
-    const asked = await this.store.requestedListingIds(battleNetId);
-    if (asked.length >= MAX_REQUESTS_PER_ACCOUNT) {
+    // Open requests: pending or approved. A rejected one no longer counts.
+    const open = (await this.store.requestedBy(accountId)).filter(
+      (listing) => requestOf(listing, accountId)?.status !== 'rejected',
+    );
+    if (open.length >= MAX_REQUESTS_PER_ACCOUNT) {
       throw new ConflictException({
         message: `At most ${MAX_REQUESTS_PER_ACCOUNT} open requests at once; withdraw one first`,
       });
@@ -392,7 +434,7 @@ export class ListingsService {
     const now = new Date().toISOString();
     const request: StoredRequest = {
       id: newId(),
-      battleNetId,
+      accountId,
       battletag,
       character: card,
       note: body.note,
@@ -401,7 +443,7 @@ export class ListingsService {
     };
 
     const updated = await this.store.update(id, (listing) => {
-      canAsk(listing, battleNetId, character);
+      canAsk(listing, accountId, character);
       return {
         listing: { ...listing, updatedAt: now, pending: [...listing.pending, request] },
         result: null,
@@ -409,14 +451,14 @@ export class ListingsService {
     });
     if (!updated) throw gone(id);
 
-    await this.store.addRequestRef(battleNetId, updated.listing);
-    return viewOf(updated.listing, battleNetId);
+    return viewOf(updated.listing, accountId);
   }
 
   /** Withdraws the caller's pending request, or leaves the group once approved. */
   async withdraw(battleNetId: number, id: string): Promise<void> {
+    const accountId = this.accountIdOf(battleNetId);
     const updated = await this.store.update(id, (listing) => {
-      const mine = (request: StoredRequest) => request.battleNetId === battleNetId;
+      const mine = (request: StoredRequest) => request.accountId === accountId;
       if (!listing.pending.some(mine) && !listing.approved.some(mine)) {
         throw new NotFoundException({ message: 'No open request of yours on this listing' });
       }
@@ -431,14 +473,13 @@ export class ListingsService {
       };
     });
     if (!updated) throw gone(id);
-
-    await this.store.removeRequestRef(battleNetId, id);
   }
 
   /** The owner takes a pending request into the group; the card is read again. */
   async approve(battleNetId: number, id: string, requestId: string): Promise<ListingView> {
+    const accountId = this.accountIdOf(battleNetId);
     const before = await this.find(id);
-    if (before.owner.battleNetId !== battleNetId) throw notOwner();
+    if (before.owner.accountId !== accountId) throw notOwner();
     const asked = before.pending.find((request) => request.id === requestId);
     if (!asked) throw noRequest(requestId, 'pending');
 
@@ -463,13 +504,14 @@ export class ListingsService {
     });
     if (!updated) throw gone(id);
 
-    return viewOf(updated.listing, battleNetId);
+    return viewOf(updated.listing, accountId);
   }
 
   /** The owner turns down a pending request, or removes an approved player. */
   async reject(battleNetId: number, id: string, requestId: string): Promise<ListingView> {
+    const accountId = this.accountIdOf(battleNetId);
     const updated = await this.store.update(id, (listing) => {
-      if (listing.owner.battleNetId !== battleNetId) throw notOwner();
+      if (listing.owner.accountId !== accountId) throw notOwner();
       const request =
         listing.pending.find((entry) => entry.id === requestId) ??
         listing.approved.find((entry) => entry.id === requestId);
@@ -489,7 +531,7 @@ export class ListingsService {
     });
     if (!updated) throw gone(id);
 
-    return viewOf(updated.listing, battleNetId);
+    return viewOf(updated.listing, accountId);
   }
 
   /** A listing, or a 404: also for one whose poster is hidden. */
@@ -600,21 +642,21 @@ function noRequest(id: string, state: string) {
 /** The request of an account on a listing, in any state. */
 function requestOf(
   listing: StoredListing,
-  battleNetId: number,
+  accountId: string,
 ): { request: StoredRequest; status: 'pending' | 'approved' | 'rejected' } | null {
   for (const status of ['pending', 'approved', 'rejected'] as const) {
-    const request = listing[status].find((entry) => entry.battleNetId === battleNetId);
+    const request = listing[status].find((entry) => entry.accountId === accountId);
     if (request) return { request, status };
   }
   return null;
 }
 
 /** Throws when the account cannot ask to join the listing as the character. */
-function canAsk(listing: StoredListing, battleNetId: number, character: AccountCharacter): void {
-  if (listing.owner.battleNetId === battleNetId) {
+function canAsk(listing: StoredListing, accountId: string, character: AccountCharacter): void {
+  if (listing.owner.accountId === accountId) {
     throw invalid('character', 'You cannot ask to join your own listing');
   }
-  const existing = requestOf(listing, battleNetId);
+  const existing = requestOf(listing, accountId);
   if (existing) {
     throw new ConflictException({ message: `You already asked (${existing.status})` });
   }
@@ -654,49 +696,16 @@ function cardSource(card: CharacterCard): AccountCharacter {
   };
 }
 
-function matches(listing: StoredListing, query: BrowseQuery): boolean {
-  if (query.type && listing.type !== query.type) return false;
-  if (query.region && listing.region !== query.region) return false;
-  if (query.language && listing.language !== query.language) return false;
-  if (query.faction && listing.faction && listing.faction !== query.faction) return false;
-  // Role, class and spec together, through each spec's role: a listing for a
-  // healer is no match for `class=deathknight`.
-  if (!wantsPlayer(listing, { class: query.class, spec: query.spec, role: query.role })) {
-    return false;
-  }
-  if (query.bracket && (listing.type !== 'pvp' || listing.details.bracket !== query.bracket)) {
-    return false;
-  }
-  if (
-    query.dungeon &&
-    (listing.type !== 'mplus' ||
-      (listing.details.dungeons.length > 0 &&
-        !listing.details.dungeons.some((dungeon) => dungeon.slug === query.dungeon)))
-  ) {
-    return false;
-  }
-  if (query.raid && (listing.type !== 'raid' || listing.details.raid.slug !== query.raid)) {
-    return false;
-  }
-  if (
-    query.difficulty &&
-    (listing.type !== 'raid' || listing.details.difficulty !== query.difficulty)
-  ) {
-    return false;
-  }
-  return true;
-}
-
-/** A listing as `viewer` (a Battle.net id, null when anonymous) may see it. */
-export function viewOf(listing: StoredListing, viewer: number | null): ListingView {
-  const isOwner = viewer !== null && viewer === listing.owner.battleNetId;
+/** A listing as `viewer` (an `accountId`, null when anonymous) may see it. */
+export function viewOf(listing: StoredListing, viewer: string | null): ListingView {
+  const isOwner = viewer !== null && viewer === listing.owner.accountId;
   const own = viewer === null ? null : requestOf(listing, viewer);
   const seesApprovedTags = isOwner || own?.status === 'approved';
   const requestView = (request: StoredRequest, showTag: boolean): RequestView => ({
     id: request.id,
     character: withGender(request.character),
-    battletag: showTag || request.battleNetId === viewer ? request.battletag : null,
-    note: isOwner || request.battleNetId === viewer ? request.note : null,
+    battletag: showTag || request.accountId === viewer ? request.battletag : null,
+    note: isOwner || request.accountId === viewer ? request.note : null,
     requestedAt: request.requestedAt,
     decidedAt: request.decidedAt,
   });

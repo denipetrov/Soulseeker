@@ -20,7 +20,7 @@ Every API call needs an OAuth 2.0 access token, which Soulseeker issues itself.
 | --- | --- |
 | Runtime | Node 24, NestJS 12, TypeScript (ESM) |
 | Reads | MongoDB `rankwarden`, as the read-only `rankwarden_backend` user |
-| Writes | Redis (cache, budgets, rate limits, OAuth state, Looking for group listings, boss icons, guild logos); Rankwarden's sync endpoints (PvP characters, Mythic+ characters, account links, hidden list) |
+| Writes | Redis (cache, budgets, rate limits, OAuth state, boss icons, guild logos); Rankwarden's endpoints (PvP characters, Mythic+ characters, account links, hidden list, Looking for group listings) |
 | Upstreams | Blizzard (Profile and Game Data APIs, Battle.net login) and Raider.io, **with Soulseeker's own credentials and budget**; Twitch Helix; Blizzard's WoW forums |
 | Auth | OAuth 2.0 server at `/oidc`: anonymous sessions, Battle.net login, and a confidential client for Farseer's server renderer |
 | Hosting | DigitalOcean Kubernetes, namespace `soulseeker`, 2–6 replicas behind the Gateway API, public at `api.rankwarden.gg` |
@@ -302,7 +302,7 @@ src/
   news/                       /news/*: Blue Tracker posts (forum_posts) and the forum client
   twitch/                     /twitch/streams: the live streams widget, Twitch Helix client
   hidden/                     POST /admin/hidden, and the hidden list every reader checks
-  lfg/                        /lfg/*: looking for group listings in Redis; /admin/lfg moderation
+  lfg/                        /lfg/*: looking for group listings in Rankwarden's lfg_listings; /admin/lfg moderation
   health/  docs/              health endpoints; Swagger
 test/                         integration suite and its harness (test/support/)
 deploy/                       Helm charts (soulseeker, redis), scripts

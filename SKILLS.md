@@ -32,7 +32,7 @@ handbook and `SKILLS.md` §5 and §9 before writing a query.
 - Issuing and checking access tokens: the authorization server and the API guards, for
   anonymous visitors, Battle.net logins and Farseer's server renderer.
 - What a logged-in player owns: their characters (`/me/characters`) and their Looking for
-  group listings and requests, kept in Redis (§7, Looking for group).
+  group listings and requests, kept in Rankwarden's `lfg_listings` (§7, Looking for group).
 - Its own deployment: Dockerfile, Helm charts for itself and its Redis, scripts, CI.
 
 **Out of scope:**
@@ -113,7 +113,7 @@ of melee and ranged (§7, The spec table).
 | `NewsModule` | `/news/*`; `ForumApi` (Blizzard's forums, one post at a time), `NewsService` |
 | `TwitchModule` | `/twitch/streams`; `TwitchApi` (Helix, app token in Redis), `TwitchStreamsService` |
 | `HealthModule` | `/health`, `/health/ready` |
-| `LfgModule` | `/lfg/*`; `ListingsStore` (Redis), `ListingsService`, `CharacterCards` |
+| `LfgModule` | `/lfg/*`; `ListingsStore` (reads `lfg_listings`, writes through `RankwardenLfgClient`), `ListingsService`, `CharacterCards` |
 
 `configureApp()` (`src/configure-app.ts`) is shared by `main.ts` and the test harness.
 It sets up the middleware in this order: trust proxy, request logging, response
@@ -2247,8 +2247,9 @@ Common to all:
   before it was kept (`withGender`).
 - **Visibility** (`viewOf`). The poster's BattleTag is public. Applicants' BattleTags and
   notes go to the poster only. Approved players' BattleTags go to the poster and to one
-  another. `pending` is the poster's; others get `pendingCount`. Battle.net ids never
-  leave the store.
+  another. `pending` is the poster's; others get `pendingCount`. Accounts are stored by their
+  opaque `accountId` (`accountLinkIdOf`, as on the account links), never the Battle.net
+  id, and no answer carries either.
 - **Requests.** One per account and listing, in the listing's region and faction. Refused
   when the listing is full or has 50 waiting. Rejected requests are kept, so the player
   sees the outcome and cannot ask again. `DELETE …/requests/mine` withdraws a request or
@@ -2257,24 +2258,40 @@ Common to all:
   listing as posted. What the cards on it were read for stays and answers 422 when changed:
   type, poster, PvP bracket, raid, guild name and realm; a Mythic+ listing keeps its season
   (`mplusDetailsIn`). A raid's `groupSize` below the approved players + 1 is 409. Requests
-  are kept as they are. New `slots` or `endsAt` move the end: the compare-and-set sets the
-  new `PXAT`, then `rescore` moves the owner's and every requester's ZSET score (`ZADD XX`,
-  so a player who withdrew is not added back).
-- **Limits.** 5 live listings and 20 open requests per account.
+  are kept as they are. New `slots` or `endsAt` move the end (`expiresAt`); the TTL and the
+  account indexes follow the document.
+- **Limits.** 5 live listings and 20 open (pending or approved) requests per account. A
+  rejected request no longer counts. The checks read, then write, so two posts at the
+  same instant could pass one over; no lock, as before.
 - **Moderation.** `DELETE /admin/lfg/listings/:id` (`admin-lfg.controller.ts`, `AdminKeyGuard`,
   `X-Admin-Key`) removes any listing, a hidden poster's included, for hate, violence or
   spam. It answers what was removed (id, type, poster's BattleTag and card, message, Discord
   link, `removedAt`) for the moderation record, and logs it. 404 once it has gone. Nothing
   else is kept: the answer is the only record.
-- **Redis** (`ListingsStore`):
-  - `lfg:listing:<id>`: JSON, `PXAT` its end.
-  - `lfg:index`: a ZSET by creation; ids of ended listings are dropped when browsing.
-  - `lfg:owner:<bnetId>` and `lfg:requests:<bnetId>`: ZSETs scored by the listing's end,
-    trimmed by score.
-  - Every change is compare-and-set (a Lua script, `SET … KEEPTTL`, or `PXAT` when the
-    end moved; 5 tries, then 409).
-- **Browsing.** `GET /lfg/listings` reads the newest 1000 listings, filters them in memory
-  and pages the result. `role`, `class` and `spec` go through `wantsPlayer` (`wanted.ts`):
+- **Storage** (`ListingsStore`): Rankwarden's `lfg_listings`, one document per listing.
+  The body schema is `src/rankwarden/dto/lfg-listing.dto.ts`; keep it and Rankwarden's
+  mirror in step. `test/support/fake-rankwarden-lfg.ts` follows Rankwarden's endpoints
+  and indexes.
+  - **Reads** go straight to Mongo, hinted by name (`LfgListingIndexes`): `lfg_newest` /
+    `lfg_type_newest` to browse, `lfg_owner` and `lfg_requester` (`requesterIds`, which
+    Rankwarden derives from the three request lists) for `/lfg/mine` and the limits. Every
+    read asks `expiresAt > now`: the TTL index (`lfg_expiry`) removes an ended listing
+    only within a minute or so.
+  - **Writes** go through Rankwarden (`RankwardenLfgClient`): `POST /lfg/listings`,
+    `PUT /lfg/listings/:id` with the `version` read, `DELETE /lfg/listings/:id`. One
+    attempt, `RANKWARDEN_TIMEOUT_MS`; a failure is a **502** "try again", and a 400 from
+    Rankwarden is logged at error (the schemas drifted).
+  - **Changes** are optimistic: read with `version`, apply, `PUT`. A **412** (another
+    replica changed it first) reads again and redoes the change, 5 tries, then 409; a
+    **404** is "no listing".
+  - Rankwarden stores times at the top (`createdAt`, `updatedAt`, `expiresAt`) as dates;
+    everything nested stays as sent (ISO strings).
+  - Needs `ACCOUNT_LINK_SECRET`: without it (allowed outside production) every LFG call
+    that needs the account answers 503, and browsing works anonymously.
+- **Browsing.** `GET /lfg/listings` asks Mongo for the newest 1000 live listings matching
+  `type`, `region`, `language`, `faction` (or neither), `bracket`, `dungeon` (or any),
+  `raid` and `difficulty`, then filters by `role`, `class` and `spec` and hidden posters in
+  memory, and pages the result. `role`, `class` and `spec` go through `wantsPlayer` (`wanted.ts`):
   a listing matches when it names nothing, or some spec of the asked class (or the asked
   spec) is one of the classes or specs it names, or has one of the roles it names (each
   spec's role from the spec table), in the asked `role` if any. A healer listing is no
@@ -2284,10 +2301,12 @@ Common to all:
   their listings answer 404.
 - **Live check, 2026-12-17:** cards for a top eu M+ player took 0.2–3 s (Raider.io was
   the slowest): score 4449.6 `#ff8000`, `7/8 M`, and a guild on another realm than the
-  character's. The store's create, CAS, TTL, browse and delete were all checked against
-  the real Redis.
-- **Tests:** `test/lfg.spec.ts` (three Battle.net accounts, fake Blizzard and Raider.io),
-  `src/lfg/plain-text.spec.ts`, `src/lfg/dto/listing-body.dto.spec.ts`, `src/lfg/wanted.spec.ts`.
+  character's. (Storage then was Redis; it moved to Mongo on 2026-12-26.)
+- **Tests:** `test/lfg.spec.ts` (three Battle.net accounts, fake Blizzard and Raider.io,
+  and `test/support/fake-rankwarden-lfg.ts`, a fake Rankwarden that follows the contract
+  and writes the test database with the real indexes; it covers the 412 retry, an ended
+  listing and a failing Rankwarden), `src/lfg/plain-text.spec.ts`,
+  `src/lfg/dto/listing-body.dto.spec.ts`, `src/lfg/wanted.spec.ts`.
 
 ### Hidden players and guilds
 
@@ -2408,7 +2427,9 @@ ignored. So the front end translates PvE names by id or slug.
 
 `RankwardenSyncClient.pushPvpCharacter` / `pushMplusCharacter`, and on the same path
 `linkAccountCharacters` (`POST /accounts/characters`, §4) and `setHidden`
-(`POST /hidden`, §7, Hidden players and guilds):
+(`POST /hidden`, §7, Hidden players and guilds). Looking for group writes have their own
+client, `RankwardenLfgClient` (§7, Looking for group), since a person waits on each: one
+attempt, and failures throw. The rest of this section is about the sync client:
 
 - It validates against the mirrored DTOs, then POSTs to `RANKWARDEN_BASE_URL`.
 - It never throws. It returns `written`, `invalid` (400), `not-tracked` (404), `busy`
