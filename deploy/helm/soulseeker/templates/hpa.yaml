@@ -34,10 +34,11 @@ spec:
           averageUtilization: {{ . }}
     {{- end }}
   behavior:
-    # Out at once, in slowly: a burst of visitors scales out within a minute,
-    # and a lull has to last five minutes before replicas are removed.
+    # Out after a sustained rise, in slowly: CPU has to stay above the target for
+    # scaleUpStabilizationSeconds (so startup spikes alone don't scale out), and a
+    # lull has to last five minutes before replicas are removed.
     scaleUp:
-      stabilizationWindowSeconds: 0
+      stabilizationWindowSeconds: {{ .Values.autoscaling.scaleUpStabilizationSeconds }}
       policies:
         - type: Pods
           value: 2
