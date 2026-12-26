@@ -26,6 +26,11 @@ autoscaling:
   targetCPUUtilizationPercentage: 70
   # Off: memory follows the heap ceiling, not load. Set a percentage to add it.
   targetMemoryUtilizationPercentage: null
+  # How long CPU has to stay above the target before replicas are added. A new pod
+  # spikes CPU while it starts; with no window those spikes alone pushed the HPA to its
+  # maximum, which added a node, whose later removal evicted pods and started it again
+  # (2026-12-26). Real load still scales out within about two minutes.
+  scaleUpStabilizationSeconds: 120
 
 # Non-secret configuration: an env file inside this chart, turned into the
 # ConfigMap. Every production setting is reviewable in git.

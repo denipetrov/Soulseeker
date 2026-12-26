@@ -40,8 +40,10 @@ Rankwarden. It uses two Helm releases, deployed in this order by `scripts/deploy
 ## Scaling
 
 `autoscaling` in `values.yaml`: 2 to 6 replicas, on 70 % of the 100m CPU request. It
-scales out by up to 2 pods a minute, and in by 1 pod a minute only after 5 minutes below
-target. Replicas are interchangeable because every piece of shared state (budgets, rate
+scales out by up to 2 pods a minute once CPU has stayed above target for
+`autoscaling.scaleUpStabilizationSeconds` (120), and in by 1 pod a minute only after 5
+minutes below target. The scale-up window keeps a starting pod's CPU spike from scaling
+out on its own. Replicas are interchangeable because every piece of shared state (budgets, rate
 limits, OAuth grants, cache) is in Redis. With autoscaling on, the Deployment carries no
 `replicas`, so a release never resets the HPA's count; `autoscaling.enabled=false` falls
 back to a fixed `replicas`. The PodDisruptionBudget (`minAvailable: 1`) applies whenever
