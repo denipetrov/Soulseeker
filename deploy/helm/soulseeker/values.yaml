@@ -22,7 +22,9 @@ replicas: 2
 autoscaling:
   enabled: true
   minReplicas: 2
-  maxReplicas: 6
+  # 3, not 6: it reached 5-6 only under crawler load, and with every request honest 3 is what
+  # fits on the two nodes beside everything else (2027-01-01). More would add a third node.
+  maxReplicas: 3
   targetCPUUtilizationPercentage: 70
   # Off: memory follows the heap ceiling, not load. Set a percentage to add it.
   targetMemoryUtilizationPercentage: null

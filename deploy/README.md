@@ -6,7 +6,7 @@ Rankwarden. It uses two Helm releases, deployed in this order by `scripts/deploy
 | Release | Chart | What |
 | --- | --- | --- |
 | `redis` | `helm/redis` | One Redis 8.10.2 node, append-only file on a 1 GiB volume, password from `redis-auth`; only pods labelled `soulseeker.io/redis-client` may connect |
-| `soulseeker` | `helm/soulseeker` | 2–6 replicas under a HorizontalPodAutoscaler (70 % CPU), rolling update, PodDisruptionBudget, HTTPRoute on the cluster Gateway, NetworkPolicy admitting only the gateway namespace and Farseer's (its server renderer) |
+| `soulseeker` | `helm/soulseeker` | 2–3 replicas under a HorizontalPodAutoscaler (70 % CPU), rolling update, PodDisruptionBudget, HTTPRoute on the cluster Gateway, NetworkPolicy admitting only the gateway namespace and Farseer's (its server renderer) |
 
 ## Before the first deploy
 
@@ -39,7 +39,7 @@ Rankwarden. It uses two Helm releases, deployed in this order by `scripts/deploy
 
 ## Scaling
 
-`autoscaling` in `values.yaml`: 2 to 6 replicas, on 70 % of the 100m CPU request. It
+`autoscaling` in `values.yaml`: 2 to 3 replicas, on 70 % of the 100m CPU request. It
 scales out by up to 2 pods a minute once CPU has stayed above target for
 `autoscaling.scaleUpStabilizationSeconds` (120), and in by 1 pod a minute only after 5
 minutes below target. The scale-up window keeps a starting pod's CPU spike from scaling
@@ -163,7 +163,7 @@ charts and scripts unchanged (2026-11-16), in the namespace then called `backend
     namespaces.
   - Redis is open only to labelled pods in Soulseeker's namespace.
   - Soulseeker is refused to everything but the gateway namespace.
-- The HPA and PDB are created: the HPA at 2/6 replicas, the PDB allowing 1 disruption.
+- The HPA and PDB are created: the HPA at 2/3 replicas, the PDB allowing 1 disruption.
 
 Re-checked on 2026-12-21, after LFG, the server renderer client and guild logos were added:
 
