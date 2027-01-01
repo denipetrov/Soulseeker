@@ -2864,7 +2864,7 @@ Read [deploy/README.md](deploy/README.md) for the full procedure. What an agent 
   - `soulseeker`:
     - Deployment, with a `preStop` sleep (`preStopSleepSeconds`, 5; 0 turns it off) so a
       stopping pod serves while it leaves the load balancer.
-    - HPA: 2–6 replicas at 70% CPU. `autoscaling.enabled=false` falls back to `replicas`.
+    - HPA: 2–3 replicas at 70% CPU (6 until 2027-01-01; capped so the pods fit on two nodes). `autoscaling.enabled=false` falls back to `replicas`.
     - PDB: `minAvailable: 1` whenever at least two replicas run.
     - ConfigMap from `env/production.env`. A credential there fails the render.
     - HTTPRoute for `api.rankwarden.gg`, with `/health/ready` redirected to `/health`.
